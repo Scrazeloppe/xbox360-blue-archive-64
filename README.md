@@ -143,7 +143,7 @@ on the 360.
 | Host | Friend (joins) |
 |---|---|
 | 1. Double-click `Online-Play.bat`, choose **1** (my 360 hosts). The first time, type your 360's IP address (Aurora shows it). | 1. Double-click `Online-Play.bat`, choose **2** (my 360 joins), and pick the host's PC from the list. It shows **your own PC's address** (for example `192.168.1.30`). |
-| 2. On the 360: **Host → Host**. | 2. On the 360, once the host is playing: **Join**, set **your own PC's address** from step 1, then **Join**. |
+| 2. On the 360: **Host → Host**. | 2. On the 360, once the host is playing: **Join**, set **your own PC's address** from step 1 ***NOT*** your friend's address as we use your own pc for the Tailscale relay, then **Join**. |
 | Keep the Online-Play window open until you're done. | Keep the Online-Play window open until you're done. |
 
 The joining 360 connects to **its own PC**, not to the host: Online-Play.bat on that PC passes it on. If you answered
