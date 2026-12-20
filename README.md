@@ -87,7 +87,16 @@ The game opens on its main menu:
 **After you choose Host, the game freezes for 5 to 10 seconds** while it loads the mods. That's normal: wait and it
 starts.
 
-In the game, open the pause menu and press **Z** to pick your Blue Archive character.
+### Picking your Blue Archive character (controller)
+
+1. In the game, press **START** to pause.
+2. Press **Z** (the left trigger): Character Select opens. It shows "Z Button – Character Select" at the top right of
+   the pause screen.
+3. Move through the list with the **D-pad** or **stick**. The number at the bottom left shows where you are, for
+   example *1/162*.
+4. Press **A** to pick the highlighted character. **START** opens Character Select's options, and **B** closes it.
+
+With a keyboard or chatpad, you can also type `/char-select` in the chat.
 
 If Windows says "Windows protected your PC" when you start `Setup.bat`, click **More info**, then **Run anyway**.
 Without Windows, see the `README.txt` in the download to set the folder up by hand.

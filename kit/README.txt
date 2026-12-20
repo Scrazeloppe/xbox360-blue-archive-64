@@ -76,8 +76,17 @@ The game opens on its main menu. Nothing about hosting or joining is set up befo
   left / right, then B. The game remembers the last address you joined.
 
 After you choose Host, the game freezes for 5 to 10 seconds while it loads the mods.
-That's normal: wait and it starts. In the game, pause and press Z to pick your
-Blue Archive character.
+That's normal: wait and it starts.
+
+Picking your Blue Archive character (controller)
+------------------------------------------------
+1. In the game, press START to pause.
+2. Press Z (the left trigger): Character Select opens ("Z Button - Character Select"
+   at the top right of the pause screen).
+3. Move through the list with the D-pad or the stick (bottom left shows, e.g., 1/162).
+4. Press A to pick the highlighted character. START opens Character Select's options,
+   B closes it.
+With a keyboard or chatpad you can also type  /char-select  in the chat.
 
 Start-up options: xsdk-args.txt
 -------------------------------
