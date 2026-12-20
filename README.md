@@ -16,7 +16,7 @@ don't report problems with this port to them.
 **Playing**
 - Starts on the game's own menu: **Host** to play (alone, or with friends joining you), **Join** to join a friend.
   Nothing to decide on a PC beforehand.
-- Single player and online co-op with other Xbox 360s and with PCs running sm64coopdx v1.4.
+- Single player and online co-op with other Xbox 360s and cross-play with PCs running sm64coopdx v1.4.
 - Join a friend with just the controller: the Join screen has four number bars you set with the D-pad, so no
   keyboard is needed. It remembers the last address, and `Setup.bat` can fill it in for you.
 - Internet play without router settings or open ports, through [Tailscale](https://tailscale.com) and the included
