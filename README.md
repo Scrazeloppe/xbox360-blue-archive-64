@@ -162,7 +162,7 @@ host's mods run on the joiners' consoles.
 - [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) and its team, building on sm64ex and the Super Mario 64
   decompilation project
 - The Blue Archive character packs, NPCs, sounds, Dance4Moi and Taunts: their creators
-  ([GameBanana](https://gamebanana.com/mods/478354)).
+  ([HerosLight](https://gamebanana.com/mods/478354)).
   [Character Select](https://github.com/Squishy6094/character-select-coop) by Squishy6094
 - [xsdk](https://github.com/xenosworks/xsdk) (MIT), [glslang-xenon](https://github.com/xenosworks/glslang-xenon),
   and [libultraship-xenon](https://github.com/xenosworks/libultraship-xenon), whose renderer showed the way
