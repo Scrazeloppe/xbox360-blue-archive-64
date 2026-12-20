@@ -106,7 +106,7 @@ Without Windows, see the `README.txt` in the download to set the folder up by ha
 Every player needs the game set up as above. **Everyone must be on sm64coopdx v1.4**: PC players use the
 [Windows v1.4 release](https://github.com/coop-deluxe/sm64coopdx/releases/tag/v1.4), as newer PC versions can't
 connect. Only the host needs the mods: joining players get them from the host when they join (the first time takes a
-while).
+while so it is still recommended to have the mods already beforehand).
 
 **Typing the address:** the Join screen has the address box and four number bars under it. Without a keyboard, pick a
 bar with the D-pad, press **A**, then **left / right** to change the number, and **B** when it's right. If you gave
