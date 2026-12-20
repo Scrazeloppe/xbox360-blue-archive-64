@@ -149,7 +149,7 @@ on the 360.
 The joining 360 connects to **its own PC**, not to the host: Online-Play.bat on that PC passes it on. If you answered
 **I** in Setup.bat, that address is already filled in on the Join screen.
 
-PC players over the internet only need Tailscale and the host's share: *Join → Direct connection → the host's Tailscale
+If you are instead playing on PC over the internet you only need Tailscale and the host's share: *Join → Direct connection → the host's Tailscale
 address (100.x.x.x), port 7777*.
 
 More detail and fixes for common problems: `Online-Play.txt` in the download. Only play with people you trust: the
