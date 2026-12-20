@@ -1,4 +1,4 @@
-# Online play over Tailscale for Blue Archive Co-op on the Xbox 360 (started by Online-Play.bat).
+# Online play over Tailscale for Blue Archive Mario 64 Co-op on the Xbox 360 (started by Online-Play.bat).
 # Checks Tailscale and the firewall rule, remembers your answers in online-settings.txt, and runs the relay
 # (udp-relay.ps1) that passes the game's traffic between your console and the other player's PC.
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,7 @@ function Say([string]$t, [string]$c = 'Gray') { Write-Host $t -ForegroundColor $
 function Pause-Exit([int]$code) { Say ''; Read-Host 'Press Enter to close' | Out-Null; exit $code }
 
 Say '=================================================' Cyan
-Say ' Blue Archive Co-op 360 - online play (Tailscale)' Cyan
+Say ' Blue Archive Mario 64 Co-op 360 - online play (Tailscale)' Cyan
 Say '=================================================' Cyan
 
 # 1. Tailscale

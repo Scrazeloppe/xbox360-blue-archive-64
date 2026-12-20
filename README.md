@@ -6,7 +6,7 @@ students to play as, with their voices, costumes, dances and taunts, and Blue Ar
 This is a homebrew port of [sm64coopdx](https://sm64coopdx.com) v1.4 to the Xbox 360. It runs from Aurora (or any
 dashboard that can start a `default.xex`) and plays alone, or online with other 360s and with PCs.
 
-**[⬇ Download the latest release](https://github.com/Scrazeloppe/sm64coopdx-360-blue-archive/releases/latest)**
+**[⬇ Download the latest release](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest)**
 
 This isn't made or supported by the sm64coopdx team, Nintendo, NEXON Games/Yostar, or the makers of any mod. Please
 don't report problems with this port to them.
@@ -50,7 +50,7 @@ volume settings for individual mods.
 |---|---|
 | A modded Xbox 360 (RGH or JTAG) with [Aurora](https://phoenix.xboxunity.net) or another homebrew dashboard | A normal (retail) 360 can't run it |
 | A Windows PC | Runs `Setup.bat` once, and `Online-Play.bat` for internet play |
-| **This game:** `sm64coopdx-360-blue-archive-x82.zip` | [Releases](https://github.com/Scrazeloppe/sm64coopdx-360-blue-archive/releases/latest) |
+| **This game:** `sm64coopdx-360-blue-archive-x82.zip` | [Releases](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest) |
 | **Super Mario 64 (USA) ROM**, from your own cartridge | Not included. A `.z64`, `.n64` or `.v64` file |
 | **Character Select** v1.14.1 | Comes with [sm64coopdx v1.4 for PC](https://github.com/coop-deluxe/sm64coopdx/releases/tag/v1.4), in its `mods` folder |
 | **Blue Archive packs:** Blue Archive Main 1.0.9, Vol. 1–6, Vol. 99, EX Costumes, Blue Archive NPCs + Items, BA Custom NPC Sound Replacement, Dance4Moi, TauntsV3, Taunts: The insult expansion | [[CS/CMD] Blue Archive mod on GameBanana](https://gamebanana.com/mods/478354) (the release with Main 1.0.9, where Vol. 99 is split off from Vol. 5) |
@@ -62,7 +62,7 @@ No game files and no mods are included here: you bring your own ROM, and the mod
 ## 2. Set up the game (once)
 
 1. Download `sm64coopdx-360-blue-archive-x82.zip` from the
-   [latest release](https://github.com/Scrazeloppe/sm64coopdx-360-blue-archive/releases/latest) and unzip it on your
+   [latest release](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest) and unzip it on your
    Windows PC.
 2. Double-click **`Setup.bat`** in the unzipped folder. It asks for:
    - your Super Mario 64 ROM,

@@ -1,5 +1,5 @@
-Blue Archive Co-op for the Xbox 360 - build x82
-===============================================
+Blue Archive Mario 64 Co-op for the Xbox 360 - build x82
+=========================================================
 
 Super Mario 64 co-op with the Blue Archive character packs, on an RGH/JTAG Xbox 360: a
 homebrew port of sm64coopdx v1.4, the Super Mario 64 co-op fan project.
@@ -7,8 +7,8 @@ It runs from a folder on the console's hard drive and is started from Aurora (or
 dashboard that can launch a default.xex). It is not made or supported by the sm64coopdx
 team, by Nintendo, by NEXON Games/Yostar, or by the makers of any mod.
 
-Source code, updates and the build guide: https://github.com/Scrazeloppe/sm64coopdx-360-blue-archive
-New versions: https://github.com/Scrazeloppe/sm64coopdx-360-blue-archive/releases/latest
+Source code, updates and the build guide: https://github.com/Scrazeloppe/xbox360-blue-archive-64
+New versions: https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest
 The port's own files are under the MIT License; licenses\ lists the licenses of
 everything else inside default.xex.
 

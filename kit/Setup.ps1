@@ -1,4 +1,4 @@
-﻿# Setup for Blue Archive Co-op on the Xbox 360 (sm64coopdx v1.4 port), started by Setup.bat.
+﻿# Setup for Blue Archive Mario 64 Co-op on the Xbox 360 (sm64coopdx v1.4 port), started by Setup.bat.
 # Builds a ready-to-copy game folder from this package, your own Super Mario 64 ROM and your own mod downloads.
 # Nothing is downloaded or sent anywhere; your files are only read and copied. The result goes into a new 'ready' folder.
 
@@ -28,7 +28,7 @@ function Stop-Setup([string]$why) {
 }
 
 Say '=================================================' 'Cyan'
-Say ' Blue Archive Co-op for the Xbox 360 - setup' 'Cyan'
+Say ' Blue Archive Mario 64 Co-op for the Xbox 360 - setup' 'Cyan'
 Say '=================================================' 'Cyan'
 Say 'This puts the game, your ROM and your mods together into one folder,'
 Say 'ready to copy to the 360. It asks for a few things on the way.'
