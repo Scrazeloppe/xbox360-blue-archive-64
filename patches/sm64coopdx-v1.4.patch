@@ -1,0 +1,3216 @@
+diff --git a/Makefile b/Makefile
+index 94eb9478f..1c5515383 100644
+--- a/Makefile
++++ b/Makefile
+@@ -522,7 +522,12 @@ ifeq ($(DISCORD_SDK),1)
+   SRC_DIRS += src/pc/discord
+ endif
+ 
+-SRC_DIRS += src/pc/mumble
++ifneq ($(TARGET_XSDK),1)
++  SRC_DIRS += src/pc/mumble
++else
++  SRC_DIRS += src/pc/xsdk
++  SRC_DIRS := $(filter-out src/pc/network/socket,$(SRC_DIRS))
++endif
+ 
+ ULTRA_SRC_DIRS := lib/src lib/src/math lib/asm lib/data
+ ULTRA_BIN_DIRS := lib/bin
+@@ -741,6 +746,18 @@ endif
+ 
+ AR        := $(CROSS)ar
+ 
++# Xbox 360 (xsdk) toolchain: make TARGET_XSDK=1 (see the xsdk flag block before 'all:')
++ifeq ($(TARGET_XSDK),1)
++  XSDK      ?= $(HOME)/xsdk
++  XSDK_TC   ?= $(HOME)/xsdk-gcc/bin/powerpc-xsdk-elf-
++  CC        := $(XSDK_TC)gcc
++  CXX       := $(XSDK_TC)g++
++  LD        := $(XSDK_TC)g++
++  AR        := $(XSDK_TC)ar
++  OBJCOPY   := $(XSDK_TC)objcopy
++  OBJDUMP   := $(XSDK_TC)objdump
++endif
++
+ ifeq ($(TARGET_N64),1)
+   TARGET_CFLAGS := -nostdinc -DTARGET_N64 -D_LANGUAGE_C
+   CC_CFLAGS := -fno-builtin
+@@ -1175,8 +1192,34 @@ endef
+ # Main Targets                                                                 #
+ #==============================================================================#
+ 
++ifeq ($(TARGET_XSDK),1)
++  # Big-endian PowerPC, static, linked with xsdk's linker script; Lua and zlib built for the 360.
++  # -fsigned-char: the PC code assumes x86's signed char.
++  XSDK_PORTS ?= $(HOME)/xsdk-ports
++  XSDK_XLIBS ?= $(HOME)/x360/xlibs
++  CFLAGS := $(filter-out -fPIE -march=% -mtune=% -m32 -m64,$(CFLAGS)) -mcpu=cell -fno-pic -fsigned-char \
++            -ffunction-sections -fdata-sections -DTARGET_XSDK -I$(XSDK)/include -I$(XSDK_PORTS)/include \
++            -include src/pc/xsdk/xsdk_compat.h
++  CC_CHECK_CFLAGS := $(filter-out -m32 -m64,$(CC_CHECK_CFLAGS)) -fsigned-char -DTARGET_XSDK \
++            -I$(XSDK)/include -I$(XSDK_PORTS)/include -include src/pc/xsdk/xsdk_compat.h
++  LDFLAGS := -static -nostdlib -T $(XSDK)/src/xsdk.ld -Wl,--gc-sections \
++             -Wl,--start-group $(XSDK_XLIBS)/lib/liblua53.a $(XSDK_PORTS)/lib/libz.a \
++             $(XSDK_XLIBS)/lib/libglslang.a $(XSDK_XLIBS)/lib/libglslang-default-resource-limits.a \
++             -lstdc++ $(XSDK)/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group
++  EXE := $(BUILD_DIR)/sm64coopdx.elf
++  XEX := $(BUILD_DIR)/sm64coopdx.xex
++  XSDK_TITLE_ID ?= 0x534D4344
++endif
++
+ #all: $(ROM)
++ifeq ($(TARGET_XSDK),1)
++all: $(XEX)
++$(XEX): $(EXE)
++	@$(PRINT) "$(GREEN)Making xex: $(BLUE)$@ $(NO_COL)\n"
++	$(V)python3 $(XSDK)/tools/elf2xex.py --title-id $(XSDK_TITLE_ID) --title-name "sm64coopdx" $< $@
++else
+ all: $(EXE)
++endif
+ 
+ ifeq ($(WINDOWS_BUILD),1)
+ MAPFILE = $(BUILD_DIR)/coop.map
+@@ -1364,17 +1407,34 @@ $(ENDIAN_BITWIDTH): $(TOOLS_DIR)/determine-endian-bitwidth.c
+ 	@$(RM) $@.dummy1
+ 	@$(RM) $@.dummy2
+ 
++# Xbox 360: the renderer compiles shaders with glslang on the console
++ifeq ($(TARGET_XSDK),1)
++GLSLANG_SRC ?= $(HOME)/x360/glslang-xenon
++GLSLANG_INC ?= $(HOME)/x360/glslang-build/out/include
++$(BUILD_DIR)/src/pc/xsdk/gfx_xsdk.o: CFLAGS += -I$(GLSLANG_SRC) -I$(GLSLANG_INC) -std=gnu++17
++endif
++
++# Xbox 360: the shipped sound data is assembled for 64-bit little-endian PCs; convert it
++ifeq ($(TARGET_XSDK),1)
++  XSDK_SOUND := $(PYTHON) src/pc/xsdk/sound_be32.py
++else
++  XSDK_SOUND := @true
++endif
++
+ $(SOUND_BIN_DIR)/sound_data.tbl: sound/sound_data_compressed.tbl
+ 	@$(PRINT) "$(GREEN)Decompressing:  $(BLUE)$@ $(NO_COL)\n"
+ 	$(V)$(PYTHON) $(TOOLS_DIR)/decompress.py sound/sound_data_compressed.tbl $(SOUND_BIN_DIR)/sound_data.tbl
++	$(V)$(XSDK_SOUND) tbl $(SOUND_BIN_DIR)/sound_data.tbl
+ 
+ $(SOUND_BIN_DIR)/sound_data.ctl: sound/sound_data_compressed.ctl
+ 	@$(PRINT) "$(GREEN)Decompressing:  $(BLUE)$@ $(NO_COL)\n"
+ 	$(V)$(PYTHON) $(TOOLS_DIR)/decompress.py sound/sound_data_compressed.ctl $(SOUND_BIN_DIR)/sound_data.ctl
++	$(V)$(XSDK_SOUND) ctl $(SOUND_BIN_DIR)/sound_data.ctl
+ 
+ $(SOUND_BIN_DIR)/bank_sets: sound/bank_sets_compressed
+ 	@$(PRINT) "$(GREEN)Decompressing:  $(BLUE)$@ $(NO_COL)\n"
+ 	$(V)$(PYTHON) $(TOOLS_DIR)/decompress.py sound/bank_sets_compressed $(SOUND_BIN_DIR)/bank_sets
++	$(V)$(XSDK_SOUND) banksets $(SOUND_BIN_DIR)/bank_sets
+ 
+ $(SOUND_BIN_DIR)/ctl_header: $(SOUND_BIN_DIR)/sound_data.ctl
+ 	@true
+@@ -1385,6 +1445,7 @@ $(SOUND_BIN_DIR)/tbl_header: $(SOUND_BIN_DIR)/sound_data.ctl
+ $(SOUND_BIN_DIR)/sequences.bin:
+ 	@$(PRINT) "$(GREEN)Decompressing:  $(BLUE)$@ $(NO_COL)\n"
+ 	$(V)$(PYTHON) $(TOOLS_DIR)/decompress.py sound/sequences_compressed.bin $(SOUND_BIN_DIR)/sequences.bin
++	$(V)$(XSDK_SOUND) seq $(SOUND_BIN_DIR)/sequences.bin
+ 
+ $(SOUND_BIN_DIR)/sequences_header: $(SOUND_BIN_DIR)/sequences.bin
+ 	@true
+diff --git a/data/dynos.cpp.h b/data/dynos.cpp.h
+index 29331f45d..302fb1fc0 100644
+--- a/data/dynos.cpp.h
++++ b/data/dynos.cpp.h
+@@ -3,6 +3,7 @@
+ #ifdef __cplusplus
+ 
+ #include "dynos.h"
++#include <type_traits>
+ 
+ extern "C" {
+ #include "engine/behavior_script.h"
+@@ -76,6 +77,23 @@ enum {
+ // DynOS Binary file struct
+ //
+ 
++// DYNOS-ENDIAN: DynOS files are little-endian. Swap number types on big-endian hosts.
++template <typename T>
++static inline void DynOS_LE(T &aItem) {
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++    if ((std::is_arithmetic<T>::value || std::is_enum<T>::value) && sizeof(T) > 1) {
++        u8 *_Bytes = (u8 *) &aItem;
++        for (size_t i = 0; i < sizeof(T) / 2; i++) {
++            u8 _Tmp = _Bytes[i];
++            _Bytes[i] = _Bytes[sizeof(T) - 1 - i];
++            _Bytes[sizeof(T) - 1 - i] = _Tmp;
++        }
++    }
++#else
++    (void) aItem;
++#endif
++}
++
+ class BinFile {
+ private:
+     void Grow(s32 newSize) {
+@@ -152,6 +170,7 @@ public:
+         if (mOffset + sizeof(T) <= mSize) {
+             memcpy(&_Item, mData + mOffset, sizeof(T));
+             mOffset += sizeof(T);
++            DynOS_LE(_Item);
+         }
+         return _Item;
+     }
+@@ -161,6 +180,7 @@ public:
+         if (mOffset + aCount * sizeof(T) <= mSize) {
+             memcpy(aBuffer, mData + mOffset, aCount * sizeof(T));
+             mOffset += aCount * sizeof(T);
++            for (s32 i = 0; i < aCount; i++) { DynOS_LE(aBuffer[i]); }
+         }
+         return aBuffer;
+     }
+@@ -170,6 +190,7 @@ public:
+         if (!mReadOnly) {
+             Grow(mOffset + sizeof(T));
+             memcpy(mData + mOffset, &aItem, sizeof(T));
++            DynOS_LE(*(T *) (mData + mOffset));
+             mOffset += sizeof(T);
+         }
+     }
+@@ -179,6 +200,7 @@ public:
+         if (!mReadOnly) {
+             Grow(mOffset + aCount * sizeof(T));
+             memcpy(mData + mOffset, aBuffer, aCount * sizeof(T));
++            for (s32 i = 0; i < aCount; i++) { DynOS_LE(((T *) (mData + mOffset))[i]); }
+             mOffset += aCount * sizeof(T);
+         }
+     }
+@@ -889,6 +911,9 @@ void DynOS_Pack_AddTex(PackData* aPackData, DataNode<TexData>* aTexData);
+ 
+ std::map<const void *, ActorGfx> &DynOS_Actor_GetValidActors();
+ bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFilename, const char *aActorName);
++void *DynOS_Actor_Realize(void *aAsset); // DYNOS-LAZY
++void DynOS_Actor_LazyTrim(); // DYNOS-UNLOAD
++u32 DynOS_Model_ForgetAsset(void *aAsset);
+ const void *DynOS_Actor_GetLayoutFromName(const char *aActorName);
+ bool DynOS_Actor_GetModIndexAndToken(const GraphNode *aGraphNode, u32 aTokenIndex, s32 *outModIndex, s32 *outModFileIndex, const char **outToken);
+ ActorGfx* DynOS_Actor_GetActorGfx(const GraphNode* aGraphNode);
+diff --git a/data/dynos_bin_compress.cpp b/data/dynos_bin_compress.cpp
+index 302c6c2b1..e3fa3affe 100644
+--- a/data/dynos_bin_compress.cpp
++++ b/data/dynos_bin_compress.cpp
+@@ -180,7 +180,7 @@ static BinFile *DynOS_Bin_Decompress_ModFs(const SysPath &aFilename) {
+ 
+     // Compare with magic constant
+     // If not equal, it's not a compressed file
+-    u64 _Magic = ((u64 *) _Buffer)[0];
++    u64 _Magic = ((u64 *) _Buffer)[0]; DynOS_LE(_Magic); // DYNOS-ENDIAN
+     if (_Magic != DYNOS_BIN_COMPRESS_MAGIC) {
+         BinFile *_BinFile = BinFile::OpenB(sBufferCompressed, sLengthCompressed);
+         DynOS_Bin_Compress_Free();
+@@ -189,7 +189,7 @@ static BinFile *DynOS_Bin_Decompress_ModFs(const SysPath &aFilename) {
+     PrintNoNewLine("Decompressing file \"%s\"...", aFilename.c_str());
+ 
+     // Read expected uncompressed file size
+-    sLengthUncompressed = ((u64 *) _Buffer)[1];
++    sLengthUncompressed = ((u64 *) _Buffer)[1]; DynOS_LE(sLengthUncompressed);
+     sLengthCompressed -= _LengthHeader;
+     u8 *_BufferCompressed = sBufferCompressed + _LengthHeader;
+ 
+@@ -239,6 +239,7 @@ BinFile *DynOS_Bin_Decompress(const SysPath &aFilename) {
+         f_read(&_Magic, sizeof(u64), 1, sFile) == 1,
+         __FUNCTION__, aFilename.c_str(), "Cannot read magic"
+     )) return NULL;
++    DynOS_LE(_Magic);
+ 
+     // Compare with magic constant
+     // If not equal, it's not a compressed file
+@@ -253,6 +254,7 @@ BinFile *DynOS_Bin_Decompress(const SysPath &aFilename) {
+         f_read(&sLengthUncompressed, sizeof(u64), 1, sFile) == 1,
+         __FUNCTION__, aFilename.c_str(), "Cannot read uncompressed file size"
+     )) return NULL;
++    DynOS_LE(sLengthUncompressed);
+ 
+     // Retrieve file length
+     if (!DynOS_Bin_Compress_Check(
+diff --git a/data/dynos_bin_geo.cpp b/data/dynos_bin_geo.cpp
+index 9645da1da..e7bc3ecfc 100644
+--- a/data/dynos_bin_geo.cpp
++++ b/data/dynos_bin_geo.cpp
+@@ -523,6 +523,49 @@ void DynOS_Geo_Write(BinFile *aFile, GfxData *aGfxData, DataNode<GeoLayout> *aNo
+  // Reading //
+ /////////////
+ 
++// DYNOS-ENDIAN: geo layouts in DynOS files were packed for little-endian memory
++// (CMD_BBH puts the command byte in the low bits). Repack the byte/halfword words;
++// plain words (CMD_W, pointers) are already right after BinFile's number swap.
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++static inline u32 DynOS_Geo_BBH(u32 v) { return ((v & 0xFF) << 24) | (((v >> 8) & 0xFF) << 16) | (v >> 16); }
++static inline u32 DynOS_Geo_HH(u32 v) { return ((v & 0xFFFF) << 16) | (v >> 16); }
++static void DynOS_Geo_FixEndian(GeoLayout *aData, u32 aSize, const char *aName) {
++    u32 i = 0;
++    while (i < aSize) {
++        u32 v = (u32) aData[i];
++        u8 op = v & 0xFF;
++        u8 p = (v >> 8) & 0xFF;
++        u32 hh = 0, w = 0; // halfword-pair words, then plain words, after the first word
++        switch (op) {
++            case 0x00: case 0x02: case 0x0E: case 0x15: case 0x18: case 0x19: w = 1; break;
++            case 0x01: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07: case 0x09:
++            case 0x0B: case 0x0C: case 0x17: case 0x1B: case 0x20: break;
++            case 0x08: hh = 2; break;
++            case 0x0A: hh = 1; w = p ? 1 : 0; break;
++            case 0x0D: case 0x16: case 0x1A: case 0x1E: hh = 1; break;
++            case 0x0F: hh = 3; w = 1; break;
++            case 0x10:
++                switch ((p & 0x70) >> 4) { case 0: hh = 3; break; case 1: case 2: hh = 1; break; default: break; }
++                w = (p & 0x80) ? 1 : 0;
++                break;
++            case 0x11: case 0x12: case 0x14: hh = 1; w = (p & 0x80) ? 1 : 0; break;
++            case 0x13: case 0x1C: hh = 1; w = 1; break;
++            case 0x1D: w = ((p & 0x40) ? 3 : 1) + ((p & 0x80) ? 1 : 0); break;
++            case 0x1F: hh = 3; break;
++            case 0x21: w = 2; break;
++            case 0x22: case 0x23: w = 1; break;
++            case 0x24: hh = 3; w = ((p & 0x80) ? 3 : 0) + 1; break;
++            default:
++                PrintError("  ERROR: geo layout %s: unknown command 0x%02X at word %u", aName, op, i);
++                return;
++        }
++        aData[i++] = DynOS_Geo_BBH(v);
++        for (u32 j = 0; j < hh && i < aSize; j++, i++) { aData[i] = DynOS_Geo_HH((u32) aData[i]); }
++        i += w;
++    }
++}
++#endif
++
+ void DynOS_Geo_Load(BinFile *aFile, GfxData *aGfxData) {
+     DataNode<GeoLayout> *_Node = New<DataNode<GeoLayout>>();
+ 
+@@ -541,6 +584,9 @@ void DynOS_Geo_Load(BinFile *aFile, GfxData *aGfxData) {
+             _Node->mData[i] = (uintptr_t) _Value;
+         }
+     }
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++    DynOS_Geo_FixEndian(_Node->mData, _Node->mSize, _Node->mName.begin());
++#endif
+ 
+     // Append
+     aGfxData->mGeoLayouts.Add(_Node);
+diff --git a/data/dynos_level.cpp b/data/dynos_level.cpp
+index bd03604da..f1eccf9a7 100644
+--- a/data/dynos_level.cpp
++++ b/data/dynos_level.cpp
+@@ -57,6 +57,16 @@ u64 DynOS_Level_CmdGet(void *aCmd, u64 aOffset) {
+     return *((u64 *) (u64(aCmd) + _Offset));
+ }
+ 
++// Reads a level-command field of type T at a byte offset (offsets as in the N64 layout; word slots
++// grow to 8 bytes on 64-bit). Endian-safe, unlike casting DynOS_Level_CmdGet()'s 8-byte read.
++template <typename T>
++static T DynOS_Level_CmdGetT(void *aCmd, u64 aOffset) {
++    u64 _Offset = (((aOffset) & 3llu) | (((aOffset) & ~3llu) << (sizeof(void *) >> 3llu)));
++    T _Value;
++    memcpy(&_Value, (const u8 *) aCmd + _Offset, sizeof(T));
++    return _Value;
++}
++
+ LvlCmd *DynOS_Level_CmdNext(LvlCmd *aCmd) {
+     u64 aCmdSize = aCmd->mSize;
+     u64 _Offset = (((aCmdSize) & 3llu) | (((aCmdSize) & ~3llu) << (sizeof(void *) >> 3llu)));
+@@ -89,21 +99,21 @@ static s32 DynOS_Level_PreprocessScript(u8 aType, void *aCmd) {
+ 
+         // AREA
+         case 0x1F: {
+-            sDynosAreaIndex = (u8) DynOS_Level_CmdGet(aCmd, 2);
++            sDynosAreaIndex = DynOS_Level_CmdGetT<u8>(aCmd, 2);
+         } break;
+ 
+         // OBJECT
+         case 0x24: {
+-            const BehaviorScript *bhv = (const BehaviorScript *) DynOS_Level_CmdGet(aCmd, 20);
++            const BehaviorScript *bhv = DynOS_Level_CmdGetT<const BehaviorScript *>(aCmd, 20);
+             for (s32 i = 0; i < 20; ++i) {
+                 if (sWarpBhvSpawnTable[i] == bhv) {
+-                    DynosWarp *_Warp = DynOS_Level_GetWarpStruct(((((u32) DynOS_Level_CmdGet(aCmd, 16)) >> 16) & 0xFF));
++                    DynosWarp *_Warp = DynOS_Level_GetWarpStruct((((DynOS_Level_CmdGetT<u32>(aCmd, 16)) >> 16) & 0xFF));
+                     if (_Warp->mType == -1) {
+                         _Warp->mType = i;
+-                        _Warp->mPosX = (s16) DynOS_Level_CmdGet(aCmd, 4);
+-                        _Warp->mPosY = (s16) DynOS_Level_CmdGet(aCmd, 6);
+-                        _Warp->mPosZ = (s16) DynOS_Level_CmdGet(aCmd, 8);
+-                        _Warp->mAngle = ((s16) DynOS_Level_CmdGet(aCmd, 12) * 0x8000) / 180;
++                        _Warp->mPosX = DynOS_Level_CmdGetT<s16>(aCmd, 4);
++                        _Warp->mPosY = DynOS_Level_CmdGetT<s16>(aCmd, 6);
++                        _Warp->mPosZ = DynOS_Level_CmdGetT<s16>(aCmd, 8);
++                        _Warp->mAngle = (DynOS_Level_CmdGetT<s16>(aCmd, 12) * 0x8000) / 180;
+                     }
+                     break;
+                 }
+@@ -113,22 +123,22 @@ static s32 DynOS_Level_PreprocessScript(u8 aType, void *aCmd) {
+         // WARP_NODE or PAINTING_WARP_NODE
+         case 0x26:
+         case 0x27: {
+-            DynosWarp *_Warp = DynOS_Level_GetWarpStruct((u8) DynOS_Level_CmdGet(aCmd, 2));
++            DynosWarp *_Warp = DynOS_Level_GetWarpStruct(DynOS_Level_CmdGetT<u8>(aCmd, 2));
+             if (_Warp->mDestLevel == 0) {
+-                _Warp->mDestLevel = (u8) DynOS_Level_CmdGet(aCmd, 3);
+-                _Warp->mDestArea = (u8) DynOS_Level_CmdGet(aCmd, 4);
+-                _Warp->mDestId = (u8) DynOS_Level_CmdGet(aCmd, 5);
++                _Warp->mDestLevel = DynOS_Level_CmdGetT<u8>(aCmd, 3);
++                _Warp->mDestArea = DynOS_Level_CmdGetT<u8>(aCmd, 4);
++                _Warp->mDestId = DynOS_Level_CmdGetT<u8>(aCmd, 5);
+             }
+         } break;
+ 
+         // MARIO_POS
+         case 0x2B: {
+             DynosWarp *_Warp = DynOS_Level_GetWarpStruct(DYNOS_LEVEL_MARIO_POS_WARP_ID);
+-            _Warp->mArea = (s16) DynOS_Level_CmdGet(aCmd, 2);
+-            _Warp->mAngle = ((s16) DynOS_Level_CmdGet(aCmd, 4) * 0x8000) / 180 - 0x8000;
+-            _Warp->mPosX = (s16) DynOS_Level_CmdGet(aCmd, 6);
+-            _Warp->mPosY = (s16) DynOS_Level_CmdGet(aCmd, 8);
+-            _Warp->mPosZ = (s16) DynOS_Level_CmdGet(aCmd, 10);
++            _Warp->mArea = DynOS_Level_CmdGetT<s16>(aCmd, 2);
++            _Warp->mAngle = (DynOS_Level_CmdGetT<s16>(aCmd, 4) * 0x8000) / 180 - 0x8000;
++            _Warp->mPosX = DynOS_Level_CmdGetT<s16>(aCmd, 6);
++            _Warp->mPosY = DynOS_Level_CmdGetT<s16>(aCmd, 8);
++            _Warp->mPosZ = DynOS_Level_CmdGetT<s16>(aCmd, 10);
+             _Warp->mType = MARIO_SPAWN_IDLE - 1;
+             _Warp->mDestLevel = sDynosCurrentLevelNum;
+             _Warp->mDestArea = _Warp->mArea;
+@@ -142,7 +152,7 @@ static s32 DynOS_Level_PreprocessScript(u8 aType, void *aCmd) {
+ 
+         // TERRAIN
+         case 0x2E: {
+-            sDynosLevelCollision[sDynosCurrentLevelNum][sDynosAreaIndex] = (Collision*) DynOS_Level_CmdGet(aCmd, 4);
++            sDynosLevelCollision[sDynosCurrentLevelNum][sDynosAreaIndex] = DynOS_Level_CmdGetT<Collision*>(aCmd, 4);
+         } break;
+     }
+ 
+@@ -275,12 +285,12 @@ static LvlCmd *DynOS_Level_CmdExecute(Stack &aStack, LvlCmd *aCmd) {
+     StackPush(aStack, DynOS_Level_CmdNext(aCmd));
+     StackPush(aStack, aStack.mBaseIndex);
+     aStack.mBaseIndex = aStack.mTopIndex;
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 12);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 12);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdExitAndExecute(Stack &aStack, LvlCmd *aCmd) {
+     aStack.mTopIndex = aStack.mBaseIndex;
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 12);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 12);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdExit(Stack &aStack, LvlCmd *aCmd) {
+@@ -290,12 +300,12 @@ static LvlCmd *DynOS_Level_CmdExit(Stack &aStack, LvlCmd *aCmd) {
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdJump(Stack &aStack, LvlCmd *aCmd) {
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 4);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 4);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdJumpLink(Stack &aStack, LvlCmd *aCmd) {
+     StackPush(aStack, DynOS_Level_CmdNext(aCmd));
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 4);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 4);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdReturn(Stack &aStack, UNUSED LvlCmd *aCmd) {
+@@ -304,7 +314,7 @@ static LvlCmd *DynOS_Level_CmdReturn(Stack &aStack, UNUSED LvlCmd *aCmd) {
+ 
+ static LvlCmd *DynOS_Level_CmdJumpLinkPushArg(Stack &aStack, LvlCmd *aCmd) {
+     StackPush(aStack, DynOS_Level_CmdNext(aCmd));
+-    StackPush(aStack, DynOS_Level_CmdGet(aCmd, 2));
++    StackPush(aStack, DynOS_Level_CmdGetT<s16>(aCmd, 2));
+     return DynOS_Level_CmdNext(aCmd);
+ }
+ 
+@@ -326,16 +336,16 @@ static LvlCmd *DynOS_Level_CmdLoopUntil(Stack &aStack, LvlCmd *aCmd) {
+ 
+ static LvlCmd *DynOS_Level_CmdJumpIf(Stack &aStack, LvlCmd *aCmd) {
+     StackPush(aStack, DynOS_Level_CmdNext(aCmd)); /* Not an error, that's intentional */
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 8);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 8);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdJumpLinkIf(Stack &aStack, LvlCmd *aCmd) {
+     StackPush(aStack, DynOS_Level_CmdNext(aCmd));
+-    return (LvlCmd *) DynOS_Level_CmdGet(aCmd, 8);
++    return DynOS_Level_CmdGetT<LvlCmd *>(aCmd, 8);
+ }
+ 
+ static LvlCmd *DynOS_Level_CmdJumpArea(Stack &aStack, LvlCmd *aCmd, s32 (*aPreprocessFunction)(u8, void *)) {
+-    DynOS_Level_ParseScript((const void *) DynOS_Level_CmdGet(aCmd, 8), aPreprocessFunction);
++    DynOS_Level_ParseScript(DynOS_Level_CmdGetT<const void *>(aCmd, 8), aPreprocessFunction);
+     return DynOS_Level_CmdNext(aCmd);
+ }
+ 
+diff --git a/data/dynos_main.cpp b/data/dynos_main.cpp
+index 6d11ccb1b..a881790e1 100644
+--- a/data/dynos_main.cpp
++++ b/data/dynos_main.cpp
+@@ -23,6 +23,9 @@ void *DynOS_UpdateCmd(void *aCmd) {
+ }
+ 
+ void DynOS_UpdateGfx() {
++#ifdef TARGET_XSDK
++    DynOS_Actor_LazyTrim(); // DYNOS-UNLOAD
++#endif
+     DynOS_Mod_Update();
+     DynOS_Tex_Update();
+ }
+diff --git a/data/dynos_mgr_actor.cpp b/data/dynos_mgr_actor.cpp
+index fda357d0c..ee2b1e8fb 100644
+--- a/data/dynos_mgr_actor.cpp
++++ b/data/dynos_mgr_actor.cpp
+@@ -1,4 +1,6 @@
+ #include <map>
++#include <set>
++#include <vector>
+ #include <algorithm>
+ #include <unordered_map>
+ #include "dynos.cpp.h"
+@@ -10,6 +12,7 @@ extern "C" {
+ #include "pc/configfile.h"
+ #include "pc/lua/smlua_hooks.h"
+ #include "pc/mods/mod_fs.h"
++#include "geo_commands.h"
+ }
+ 
+ // Static maps/arrays
+@@ -32,7 +35,26 @@ std::map<const void *, ActorGfx> &DynOS_Actor_GetValidActors() {
+     return DynosValidActors();
+ }
+ 
+-bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFilename, const char *aActorName) {
++// DYNOS-LAZY: on the 360, new mod actors load on first use (see scripts/patch-dynos-lazy.py)
++#ifdef TARGET_XSDK
++#define DYNOS_LAZY_ACTORS 1
++struct LazyActor {
++    std::string mName;
++    SysPath mPath;
++    s32 mModIndex;
++    s32 mModFileIndex;
++    void *mReal;
++    bool mFailed;
++    u32 mLastUsed; // DYNOS-UNLOAD: sLazyClock when last built or seen in use
++};
++static std::map<const void *, LazyActor> &DynosLazyActors() {
++    static std::map<const void *, LazyActor> sDynosLazyActors;
++    return sDynosLazyActors;
++}
++static u32 sLazyClock = 0;
++#endif
++
++static void *DynOS_Actor_AddCustomNow(s32 aModIndex, s32 aModFileIndex, const SysPath &aFilename, const char *aActorName) {
+     const void* georef = DynOS_Builtin_Actor_GetFromName(aActorName);
+ 
+     u16 actorLen = strlen(aActorName);
+@@ -43,7 +65,7 @@ bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFil
+     if (!_GfxData) {
+         PrintError("  ERROR: Couldn't load Actor Binary \"%s\" from \"%s\"", actorName, aFilename.c_str());
+         free(actorName);
+-        return false;
++        return NULL;
+     }
+     _GfxData->mModIndex = aModIndex;
+     _GfxData->mModFileIndex = aModFileIndex;
+@@ -52,7 +74,7 @@ bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFil
+     if (!geoLayout) {
+         PrintError("  ERROR: Couldn't load geo layout for \"%s\"", actorName);
+         free(actorName);
+-        return false;
++        return NULL;
+     }
+ 
+     // Alloc and init the actors gfx list
+@@ -64,7 +86,7 @@ bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFil
+     if (!actorGfx.mGraphNode) {
+         PrintError("  ERROR: Couldn't load graph node for \"%s\"", actorName);
+         free(actorName);
+-        return false;
++        return NULL;
+     }
+     actorGfx.mGraphNode->georef = georef;
+ 
+@@ -77,8 +99,105 @@ bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFil
+     // Add to list
+     DynOS_Actor_Valid(georef, actorGfx);
+     free(actorName);
+-    return true;
++    return geoLayout;
++}
++
++bool DynOS_Actor_AddCustom(s32 aModIndex, s32 aModFileIndex, const SysPath &aFilename, const char *aActorName) {
++#ifdef DYNOS_LAZY_ACTORS
++    if (DynOS_Builtin_Actor_GetFromName(aActorName) == NULL) {
++        // A new model: register a stand-in layout now, read the file the first time it is built.
++        // Stand-ins are never freed, so each address stays unique for the model maps.
++        static const GeoLayout sStandIn[] = { GEO_NODE_START(), GEO_END() };
++        GeoLayout *standIn = (GeoLayout *) calloc(1, sizeof(sStandIn));
++        if (!standIn) { return false; }
++        memcpy(standIn, sStandIn, sizeof(sStandIn));
++        DynosLazyActors()[standIn] = { aActorName, aFilename, aModIndex, aModFileIndex, NULL, false };
++        DynosCustomActors().Add({ strdup(aActorName), standIn });
++        return true;
++    }
++#endif
++    return DynOS_Actor_AddCustomNow(aModIndex, aModFileIndex, aFilename, aActorName) != NULL;
++}
++
++// The geo layout to build for aAsset: a lazy actor's real layout (loaded now if needed), else aAsset.
++void *DynOS_Actor_Realize(void *aAsset) {
++#ifdef DYNOS_LAZY_ACTORS
++    auto &lazy = DynosLazyActors();
++    auto it = lazy.find(aAsset);
++    if (it == lazy.end()) { return aAsset; }
++    LazyActor &actor = it->second;
++    actor.mLastUsed = sLazyClock;
++    if (!actor.mReal && !actor.mFailed) {
++        actor.mReal = DynOS_Actor_AddCustomNow(actor.mModIndex, actor.mModFileIndex, actor.mPath, actor.mName.c_str());
++        actor.mFailed = (actor.mReal == NULL);
++        Print("DynOS: %s \"%s\" on first use", actor.mFailed ? "could not load" : "loaded", actor.mName.c_str());
++    }
++    return actor.mReal ? actor.mReal : aAsset;
++#else
++    return aAsset;
++#endif
++}
++
++#ifdef DYNOS_LAZY_ACTORS
++#define DYNOS_LAZY_KEEP 6   // loaded lazy actors kept even when nothing draws them
++
++extern "C" void gfx_xsdk_request_texture_flush(void);
++extern "C" void smlua_model_util_forget_model_id(u32 id);
++
++// Called every frame (DynOS_UpdateGfx), before the scene is processed.
++void DynOS_Actor_LazyTrim() {
++    sLazyClock++;
++    if (sLazyClock % 15) { return; }
++    std::vector<LazyActor *> loaded;
++    for (auto &it : DynosLazyActors()) {
++        if (it.second.mReal) { loaded.push_back(&it.second); }
++    }
++    if (loaded.size() <= DYNOS_LAZY_KEEP) { return; }
++
++    // the graph nodes objects draw now
++    std::set<const void *> used;
++    if (gObjectLists) {
++        for (s32 list = 0; list < NUM_OBJ_LISTS; list++) {
++            struct Object *head = (struct Object *) &gObjectLists[list];
++            for (struct Object *o = (struct Object *) head->header.next; o != head; o = (struct Object *) o->header.next) {
++                if (o->header.gfx.sharedChild) { used.insert(o->header.gfx.sharedChild); }
++            }
++        }
++    }
++
++    std::sort(loaded.begin(), loaded.end(), [](LazyActor *a, LazyActor *b) { return a->mLastUsed < b->mLastUsed; });
++    size_t count = loaded.size();
++    bool freed = false;
++    auto &valid = DynosValidActors();
++    for (LazyActor *actor : loaded) {
++        if (count <= DYNOS_LAZY_KEEP) { break; }
++        auto vit = valid.find(actor->mReal);
++        if (vit == valid.end()) { continue; }
++        if (used.count(vit->second.mGraphNode)) { actor->mLastUsed = sLazyClock; continue; }
++
++        GfxData *gfxData = vit->second.mGfxData;
++        u32 id = DynOS_Model_ForgetAsset(actor->mReal);
++        if (id) { smlua_model_util_forget_model_id(id); }
++        DynOS_Tex_Invalid(gfxData);
++        DynOS_Tex_Update();
++        valid.erase(vit);
++        auto &custom = DynosCustomActors();
++        for (s32 i = 0; i < custom.Count(); i++) {
++            if (custom[i].second == actor->mReal) {
++                free((void *) custom[i].first);
++                custom.Remove(i);
++                break;
++            }
++        }
++        DynOS_Gfx_Free(gfxData);
++        Print("DynOS: unloaded \"%s\" (not in use)", actor->mName.c_str());
++        actor->mReal = NULL;
++        count--;
++        freed = true;
++    }
++    if (freed) { gfx_xsdk_request_texture_flush(); }
+ }
++#endif
+ 
+ const void *DynOS_Actor_GetLayoutFromName(const char *aActorName) {
+     if (aActorName == NULL) { return NULL; }
+@@ -296,6 +415,9 @@ void DynOS_Actor_RegisterModifiedGraphNode(GraphNode *aNode) {
+ }
+ 
+ void DynOS_Actor_ModShutdown() {
++#ifdef DYNOS_LAZY_ACTORS
++    DynosLazyActors().clear(); // loaded ones are freed below with the other mod actors
++#endif
+     auto& _DynosCustomActors = DynosCustomActors();
+     while (_DynosCustomActors.Count() > 0) {
+         auto& pair = _DynosCustomActors[0];
+diff --git a/data/dynos_mgr_models.cpp b/data/dynos_mgr_models.cpp
+index c0b2a351b..b9a68bb5f 100644
+--- a/data/dynos_mgr_models.cpp
++++ b/data/dynos_mgr_models.cpp
+@@ -84,6 +84,14 @@ static struct GraphNode* DynOS_Model_LoadCommonInternal(u32* aId, enum ModelPool
+     // sanity check pool
+     if (aModelPool >= MODEL_POOL_MAX) { return NULL; }
+ 
++    // DYNOS-LAZY: a lazy actor's stand-in loads the actor and becomes its real layout
++    if (mlt == MLT_GEO) {
++        void *real = DynOS_Actor_Realize(aAsset);
++        if (real != aAsset) {
++            return DynOS_Model_LoadCommonInternal(aId, aModelPool, real, aLayer, aGraphNode, aDeDuplicate, mlt);
++        }
++    }
++
+     // allocate pool
+     if (!sModelPools[aModelPool]) {
+         sModelPools[aModelPool] = dynamic_pool_init();
+@@ -152,6 +160,30 @@ struct GraphNode* DynOS_Model_StoreGeo(u32* aId, enum ModelPool aModelPool, void
+     return DynOS_Model_LoadCommon(aId, aModelPool, aAsset, 0, aGraphNode, true, MLT_STORE);
+ }
+ 
++// DYNOS-UNLOAD: forget the model built from aAsset (its data is about to be freed); returns its id or 0.
++u32 DynOS_Model_ForgetAsset(void *aAsset) {
++    u32 id = 0;
++    for (int p = 0; p < MODEL_POOL_MAX; p++) {
++        auto &map = sAssetMap[p];
++        auto it = map.find(aAsset);
++        if (it == map.end()) { continue; }
++        id = it->second.id;
++        map.erase(it);
++    }
++    if (!id) { return 0; }
++    auto idIt = sIdMap.find(id);
++    if (idIt != sIdMap.end()) {
++        auto &vec = idIt->second;
++        for (auto i = vec.begin(); i != vec.end();) {
++            if (i->asset == aAsset) { i = vec.erase(i); } else { i++; }
++        }
++    }
++    for (auto it = sOverwriteMap.begin(); it != sOverwriteMap.end();) {
++        if (it->first == id || it->second == id) { it = sOverwriteMap.erase(it); } else { it++; }
++    }
++    return id;
++}
++
+ struct GraphNode* DynOS_Model_GetErrorGeo() {
+     auto it = sIdMap.find(MODEL_ERROR_MODEL);
+     if (it == sIdMap.end()) { return NULL; }
+diff --git a/include/object_fields.h b/include/object_fields.h
+index 11f07257d..6779e7ac4 100644
+--- a/include/object_fields.h
++++ b/include/object_fields.h
+@@ -25,8 +25,13 @@
+ #define OBJECT_FIELD_VPTR(index)          index
+ #define OBJECT_FIELD_CVPTR(index)         index
+ #else
++#ifdef TARGET_XSDK // halves flipped: each 32-bit slot is laid out as on a little-endian PC (network)
++#define OBJECT_FIELD_U16(index, subIndex)     rawData.asU16[index][(subIndex) ^ 1]
++#define OBJECT_FIELD_S16(index, subIndex)     rawData.asS16[index][(subIndex) ^ 1]
++#else
+ #define OBJECT_FIELD_U16(index, subIndex)     rawData.asU16[index][subIndex]
+ #define OBJECT_FIELD_S16(index, subIndex)     rawData.asS16[index][subIndex]
++#endif
+ #define OBJECT_FIELD_U32(index)               rawData.asU32[index]
+ #define OBJECT_FIELD_S32(index)               rawData.asS32[index]
+ #define OBJECT_FIELD_F32(index)               rawData.asF32[index]
+diff --git a/src/game/area.c b/src/game/area.c
+index 36448abd5..7896ae76a 100644
+--- a/src/game/area.c
++++ b/src/game/area.c
+@@ -2,6 +2,15 @@
+ 
+ #include "prevent_bss_reordering.h"
+ #include "area.h"
++// XSDK-PROF
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ #include "sm64.h"
+ #include "gfx_dimensions.h"
+ #include "behavior_data.h"
+@@ -446,7 +455,9 @@ void play_transition_after_delay(s16 transType, s16 time, u8 red, u8 green, u8 b
+ void render_game(void) {
+     dynos_update_gfx();
+     if (gCurrentArea != NULL && !gWarpTransition.pauseRendering) {
++        XP_B(XP_GEO);
+         geo_process_root(gCurrentArea->root, gViewportOverride, gViewportClip, gFBSetColor);
++        XP_E(XP_GEO);
+ 
+         gSPViewport(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(&gViewportFullscreen));
+ 
+diff --git a/src/game/game_init.c b/src/game/game_init.c
+index 2e13c7e57..45184f793 100644
+--- a/src/game/game_init.c
++++ b/src/game/game_init.c
+@@ -10,6 +10,15 @@
+ #include "buffers/zbuffer.h"
+ #include "engine/level_script.h"
+ #include "game_init.h"
++// XSDK-PROF
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ #include "main.h"
+ #include "memory.h"
+ #include "profiler.h"
+@@ -254,7 +263,9 @@ void end_master_display_list(void) {
+     }
+ 
+     extern void djui_render(void);
++    XP_B(XP_HUD);
+     djui_render();
++    XP_E(XP_HUD);
+ 
+     gDPFullSync(gDisplayListHead++);
+     gSPEndDisplayList(gDisplayListHead++);
+diff --git a/src/pc/controller/controller_entry_point.c b/src/pc/controller/controller_entry_point.c
+index b45abe866..c5d834863 100644
+--- a/src/pc/controller/controller_entry_point.c
++++ b/src/pc/controller/controller_entry_point.c
+@@ -6,6 +6,9 @@
+ 
+ #include "controller_keyboard.h"
+ #include "controller_sdl.h"
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_audio.h"
++#endif
+ 
+ // Analog camera movement by Pathétique (github.com/vrmiguel), y0shin and Mors
+ // Contribute or communicate bugs at github.com/vrmiguel/sm64-analog-camera
+@@ -15,6 +18,9 @@
+ static struct ControllerAPI *controller_implementations[] = {
+ #if defined(CAPI_SDL2) || defined(CAPI_SDL1)
+     &controller_sdl,
++#endif
++#ifdef TARGET_XSDK
++    &controller_xsdk,
+ #endif
+     &controller_keyboard,
+ };
+diff --git a/src/pc/debug_context.c b/src/pc/debug_context.c
+index 7b0cdfa80..aa7502edb 100644
+--- a/src/pc/debug_context.c
++++ b/src/pc/debug_context.c
+@@ -1,6 +1,15 @@
+ #include <PR/ultratypes.h>
+ #include "utils/misc.h"
+ #include "debug_context.h"
++// XSDK-PROF
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ #include "debuglog.h"
+ #include "gfx_dimensions.h"
+ 
+@@ -18,6 +27,7 @@ static u32 sCtxStackIndex = 0;
+ 
+ void debug_context_begin(enum DebugContext ctx) {
+     sCtxDepth[ctx]++;
++    XP_B(ctx);
+ 
+ #ifdef DEVELOPMENT
+     if (sCtxStackIndex < MAX_TIME_STACK) {
+@@ -32,6 +42,7 @@ void debug_context_begin(enum DebugContext ctx) {
+ 
+ void debug_context_end(enum DebugContext ctx) {
+     sCtxDepth[ctx]--;
++    XP_E(ctx);
+ 
+ #ifdef DEVELOPMENT
+     sCtxStackIndex--;
+diff --git a/src/pc/djui/djui_cursor.c b/src/pc/djui/djui_cursor.c
+index 7c336a74f..42ccf0391 100644
+--- a/src/pc/djui/djui_cursor.c
++++ b/src/pc/djui/djui_cursor.c
+@@ -88,12 +88,12 @@ static void djui_cursor_move_check(s8 xDir, s8 yDir, struct DjuiBase** pick, str
+ 
+         f32 xH, yH;
+         djui_cursor_base_hover_location(base, &xH, &yH);
+-        if (valid) {
++        if (valid) { // xsdk: up/down weigh sideways distance 0.1 (was 1.2), or a checkbox (picked at its box on the far right) loses to the item past it
+             if (*pick == NULL) {
+                 *pick = base;
+             } else {
+-                f32 pickDist = djui_cursor_base_distance(*pick, xDir ? 1.0f : 1.2f, yDir ? 1.0f : 2.0f);
+-                f32 baseDist = djui_cursor_base_distance(base,  xDir ? 1.0f : 1.2f, yDir ? 1.0f : 2.0f);
++                f32 pickDist = djui_cursor_base_distance(*pick, xDir ? 1.0f : 0.1f, yDir ? 1.0f : 2.0f);
++                f32 baseDist = djui_cursor_base_distance(base,  xDir ? 1.0f : 0.1f, yDir ? 1.0f : 2.0f);
+                 if (baseDist < pickDist) { *pick = base; }
+             }
+         }
+@@ -121,7 +121,7 @@ void djui_cursor_move(s8 xDir, s8 yDir) {
+ static void djui_cursor_update_position(void) {
+     sPrevCursorX = gCursorX;
+     sPrevCursorY = gCursorY;
+-#if defined(CAPI_SDL2) || defined(CAPI_SDL1)
++#if defined(CAPI_SDL2) || defined(CAPI_SDL1) || defined(TARGET_XSDK) // xsdk: no mouse (controller_mouse_read_window does nothing), so the glove follows the stick/D-pad pick
+     if (djui_interactable_is_binding()) { return; }
+     if (sMouseCursor == NULL) { return; }
+     if (!djui_panel_is_active()) { return; }
+diff --git a/src/pc/djui/djui_lua_profiler.c b/src/pc/djui/djui_lua_profiler.c
+index 57728e6a7..b3be93ef9 100644
+--- a/src/pc/djui/djui_lua_profiler.c
++++ b/src/pc/djui/djui_lua_profiler.c
+@@ -32,7 +32,7 @@ static u8 sPrfDisplayCount = 0;
+ void lua_profiler_start_counter(UNUSED struct Mod *mod) {
+     if (!configLuaProfiler || sPrfDisplay == NULL) { return; }
+ 
+-#ifndef WAPI_DUMMY
++#if !defined(WAPI_DUMMY) && !defined(WAPI_XSDK) // SDL timers
+     for (s32 i = 0; i != MIN(MAX_PROFILED_MODS, gActiveMods.entryCount); ++i) {
+         if (gActiveMods.entries[i] == mod) {
+             f64 freq = SDL_GetPerformanceFrequency();
+@@ -47,7 +47,7 @@ void lua_profiler_start_counter(UNUSED struct Mod *mod) {
+ void lua_profiler_stop_counter(UNUSED struct Mod *mod) {
+     if (!configLuaProfiler || sPrfDisplay == NULL) { return; }
+ 
+-#ifndef WAPI_DUMMY
++#if !defined(WAPI_DUMMY) && !defined(WAPI_XSDK) // SDL timers
+     for (s32 i = 0; i != MIN(MAX_PROFILED_MODS, gActiveMods.entryCount); ++i) {
+         if (gActiveMods.entries[i] == mod) {
+             f64 freq = SDL_GetPerformanceFrequency();
+diff --git a/src/pc/djui/djui_panel_host.c b/src/pc/djui/djui_panel_host.c
+index b1b069e4b..9d27a5339 100644
+--- a/src/pc/djui/djui_panel_host.c
++++ b/src/pc/djui/djui_panel_host.c
+@@ -78,7 +78,13 @@ static void djui_panel_host_do_host(struct DjuiBase* caller) {
+ 
+     if (gNetworkType == NT_SERVER) {
+         network_rehost_begin();
++#ifdef TARGET_XSDK
++    // x82: no port-forwarding notice on the 360: Host is also how you play alone, and online play goes through
++    // Tailscale and Online-Play.bat, which need no router settings
++    } else if (true) {
++#else
+     } else if (configNetworkSystem == NS_COOPNET || configAmountOfPlayers == 1) {
++#endif
+         network_reset_reconnect_and_rehost();
+         djui_panel_do_host(false, true);
+     } else {
+diff --git a/src/pc/djui/djui_panel_join_direct.c b/src/pc/djui/djui_panel_join_direct.c
+index 6121f74f1..4a750ae33 100644
+--- a/src/pc/djui/djui_panel_join_direct.c
++++ b/src/pc/djui/djui_panel_join_direct.c
+@@ -15,6 +15,55 @@
+ 
+ static struct DjuiInputbox* sInputboxIp = NULL;
+ 
++#ifdef TARGET_XSDK
++// x82: the address as four numbers changed with the controller (D-pad / stick left and right), for players without
++// a keyboard. Each change rewrites the text box above; typing in the box (keyboard, chatpad) moves the numbers.
++static unsigned int sIpPart[4] = { 192, 168, 1, 2 };
++static struct DjuiSlider* sIpSlider[4] = { NULL };
++static unsigned int sIpPort = DEFAULT_PORT;
++
++static void djui_panel_join_direct_parts_label(int i) {
++    static const char* names[4] = { "1st number", "2nd number", "3rd number", "4th number" };
++    char label[32];
++    snprintf(label, sizeof(label), "%s: %u", names[i], sIpPart[i]);
++    if (sIpSlider[i] != NULL) { djui_text_set_text(sIpSlider[i]->text, label); }
++}
++
++// "a.b.c.d" or "a.b.c.d:port" -> the four numbers; false for anything else (a name, IPv6)
++static bool djui_panel_join_direct_parts_from_text(const char* text) {
++    unsigned int a, b, c, d, port = DEFAULT_PORT;
++    char tail = '\0';
++    int n = sscanf(text, "%u.%u.%u.%u:%u%c", &a, &b, &c, &d, &port, &tail);
++    if (n < 4 || n == 6 || a > 255 || b > 255 || c > 255 || d > 255 || port < 1 || port > 65535) { return false; }
++    if (n == 4 && strchr(text, ':') != NULL) { return false; }
++    sIpPart[0] = a; sIpPart[1] = b; sIpPart[2] = c; sIpPart[3] = d; sIpPort = port;
++    return true;
++}
++
++static void djui_panel_join_direct_parts_change(UNUSED struct DjuiBase* caller) {
++    char text[64];
++    if (sIpPort != DEFAULT_PORT) {
++        snprintf(text, sizeof(text), "%u.%u.%u.%u:%u", sIpPart[0], sIpPart[1], sIpPart[2], sIpPart[3], sIpPort);
++    } else {
++        snprintf(text, sizeof(text), "%u.%u.%u.%u", sIpPart[0], sIpPart[1], sIpPart[2], sIpPart[3]);
++    }
++    if (sInputboxIp != NULL) {
++        djui_inputbox_set_text(sInputboxIp, text);
++        djui_inputbox_set_text_color(sInputboxIp, 0, 0, 0, 255);
++    }
++    for (int i = 0; i < 4; i++) { djui_panel_join_direct_parts_label(i); }
++}
++
++static void djui_panel_join_direct_parts_follow_text(void) {
++    if (sInputboxIp == NULL || !djui_panel_join_direct_parts_from_text(sInputboxIp->buffer)) { return; }
++    for (int i = 0; i < 4; i++) {
++        if (sIpSlider[i] == NULL) { continue; }
++        djui_slider_update_value(&sIpSlider[i]->base);
++        djui_panel_join_direct_parts_label(i);
++    }
++}
++#endif
++
+ static bool djui_panel_join_direct_ip_parse_numbers(char** msg) {
+     int num = 0;
+     for (int i = 0; i < 3; i++) {
+@@ -91,6 +140,9 @@ static void djui_panel_join_direct_ip_text_change(struct DjuiBase* caller) {
+     } else {
+         djui_inputbox_set_text_color(inputbox1, 255, 0, 0, 255);
+     }
++#ifdef TARGET_XSDK
++    djui_panel_join_direct_parts_follow_text();
++#endif
+ }
+ 
+ static void djui_panel_join_direct_ip_text_set_new(void) {
+@@ -216,6 +268,21 @@ void djui_panel_join_direct_create(struct DjuiBase* caller) {
+         sInputboxIp = inputbox1;
+         djui_panel_join_direct_ip_text_set(inputbox1);
+ 
++#ifdef TARGET_XSDK
++        {
++            for (int i = 0; i < 4; i++) { sIpSlider[i] = NULL; }
++            djui_panel_join_direct_parts_from_text(inputbox1->buffer);
++            struct DjuiText* hint = djui_text_create(body, "No keyboard? Pick the address with the D-pad: choose a number, press A, then left / right.");
++            djui_base_set_size_type(&hint->base, DJUI_SVT_RELATIVE, DJUI_SVT_ABSOLUTE);
++            djui_base_set_size(&hint->base, 1.0f, 64);
++            djui_base_set_color(&hint->base, 200, 200, 200, 255);
++            for (int i = 0; i < 4; i++) {
++                sIpSlider[i] = djui_slider_create(body, "", &sIpPart[i], 0, 255, djui_panel_join_direct_parts_change);
++                djui_panel_join_direct_parts_label(i);
++            }
++        }
++#endif
++
+         struct DjuiRect* rect2 = djui_rect_container_create(body, 64);
+         {
+             struct DjuiButton* button1 = djui_button_create(&rect2->base, DLANG(MENU, BACK), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
+diff --git a/src/pc/gfx/gfx_pc.c b/src/pc/gfx/gfx_pc.c
+index b06133c9f..8e7a50802 100644
+--- a/src/pc/gfx/gfx_pc.c
++++ b/src/pc/gfx/gfx_pc.c
+@@ -35,6 +35,15 @@
+ 
+ #include "pc/gfx/gfx_cc.h"
+ #include "pc/gfx/gfx_pc.h"
++// XSDK-PROF
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ #include "pc/gfx/gfx_rendering_api.h"
+ #include "pc/gfx/gfx_screen_config.h"
+ #include "pc/gfx/gfx_window_manager_api.h"
+@@ -74,7 +83,7 @@ static struct RSP {
+     Vec3f current_lookat_coeffs[2]; // lookat_x, lookat_y
+     Light_t current_lights[MAX_LIGHTS + 1];
+ 
+-    struct GfxVertex loaded_vertices[MAX_VERTICES + 4];
++    ALIGNED16 struct GfxVertex loaded_vertices[MAX_VERTICES + 4]; // XSDK-VERTEX-VMX: aligned for vector stores
+ } rsp;
+ 
+ static struct RDP {
+@@ -108,7 +117,12 @@ struct GfxDimensions gfx_current_dimensions = { 0 };
+ 
+ static bool dropped_frame = false;
+ 
++#ifdef TARGET_XSDK
++// XSDK-TRI-VMX (scripts/patch-tri-vmx.py): corners padded to 28 floats at most, aligned for the vector stores
++static float buf_vbo[MAX_BUFFERED * (28 * 3)] __attribute__((aligned(128))) = { 0.0f };
++#else
+ static float buf_vbo[MAX_BUFFERED * (26 * 3)] = { 0.0f }; // 3 vertices in a triangle and 26 floats per vtx
++#endif
+ static size_t buf_vbo_len = 0;
+ static size_t buf_vbo_num_tris = 0;
+ 
+@@ -171,6 +185,18 @@ static void gfx_flush(void) {
+     }
+ }
+ 
++// XSDK-SPEED: u8 -> float tables (scripts/patch-gfx-speed.py)
++static float sU8ToUnit[256];    // i / 255.0f
++static float sU8ToFloat[256];   // (float) i
++static float sS8ToFloat[256];   // (float) (signed char) i
++static void gfx_init_speed_tables(void) {
++    for (int i = 0; i < 256; i++) {
++        sU8ToUnit[i] = i / 255.0f;
++        sU8ToFloat[i] = (float) i;
++        sS8ToFloat[i] = (float) (signed char) i;
++    }
++}
++
+ static void combine_mode_update_hash(struct CombineMode* cm) {
+     uint64_t hash = 5381;
+ 
+@@ -219,7 +245,12 @@ static void gfx_generate_cc(struct ColorCombiner *cc) {
+     u8 input_number[CC_ENUM_MAX] = { 0 };
+ 
+     for  (int i = 0; i < SHADER_CMD_LENGTH; i++) {
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++        // color_comb_rgb/alpha put slot a in the low byte of each u32: read it in that order
++        u8 cm_cmd = cc->cm.all_values[i ^ 3];
++#else
+         u8 cm_cmd = cc->cm.all_values[i];
++#endif
+         u8 shader_cmd = 0;
+         switch (cm_cmd) {
+             case CC_0:
+@@ -543,10 +574,30 @@ static void import_texture_ci8(int tile) {
+     gfx_rapi->upload_texture(rgba32_buf, width, height);
+ }
+ 
++// XSDK-WK-PROF (scripts/patch-wk-prof.py): import_texture's time on the drawing worker
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XSDK_WK_BEGIN(name) const unsigned name = gXsdkWkOn ? xsdk_wk_tb() : 0
++#define XSDK_WK_END(part, name) do { if (gXsdkWkOn) { gXsdkWkTicks[part] += (unsigned)(xsdk_wk_tb() - name); gXsdkWkCount[part]++; } } while (0)
++#define XSDK_WK_COUNT(part) do { if (gXsdkWkOn) { gXsdkWkCount[part]++; } } while (0)
++#else
++#define XSDK_WK_BEGIN(name) (void)0
++#define XSDK_WK_END(part, name) (void)0
++#define XSDK_WK_COUNT(part) (void)0
++#endif
++static void import_texture_timed(int tile);
+ static void import_texture(int tile) {
++    XSDK_WK_BEGIN(wk_imp);
++    import_texture_timed(tile);
++    XSDK_WK_END(XW_IMPORT, wk_imp);
++}
++static void import_texture_timed(int tile) {
+     tile = tile % RDP_TILES;
+     extern s32 dynos_tex_import(void **output, void *ptr, s32 tile, void *grapi, void **hashmap, void *pool, s32 *poolpos, s32 poolsize);
+-    if (dynos_tex_import((void **) &rendering_state.textures[tile], (void *) rdp.loaded_texture[tile].addr, tile, gfx_rapi, (void **) gfx_texture_cache.hashmap, (void *) gfx_texture_cache.pool, (int *) &gfx_texture_cache.pool_pos, MAX_CACHED_TEXTURES)) { return; }
++    XSDK_WK_BEGIN(wk_dyn);
++    s32 xsdk_dyn = dynos_tex_import((void **) &rendering_state.textures[tile], (void *) rdp.loaded_texture[tile].addr, tile, gfx_rapi, (void **) gfx_texture_cache.hashmap, (void *) gfx_texture_cache.pool, (int *) &gfx_texture_cache.pool_pos, MAX_CACHED_TEXTURES);
++    XSDK_WK_END(XW_IMPORT_DYNOS, wk_dyn);
++    if (xsdk_dyn) { return; }
+     uint8_t fmt = rdp.texture_tile.fmt;
+     uint8_t siz = rdp.texture_tile.siz;
+ 
+@@ -565,6 +616,7 @@ static void import_texture(int tile) {
+     }
+ 
+     // the texture data is actual texture data
++    XSDK_WK_COUNT(XW_TEX_DECODE);
+     //int t0 = get_time();
+     if (fmt == G_IM_FMT_RGBA) {
+         if (siz == G_IM_SIZ_32b) {
+@@ -615,6 +667,9 @@ static void OPTIMIZE_O3 gfx_transposed_matrix_mul(OUT Vec3f res, const Vec3f a,
+ }
+ 
+ static void calculate_normal_dir(const Light_t *light, Vec3f coeffs, bool applyLightingDir) {
++#ifdef TARGET_XSDK
++    gXsdkProfLightDirs++;
++#endif
+     float light_dir[3] = {
+         light->dir[0] / 127.0f,
+         light->dir[1] / 127.0f,
+@@ -632,6 +687,9 @@ static void calculate_normal_dir(const Light_t *light, Vec3f coeffs, bool applyL
+ }
+ 
+ static void OPTIMIZE_O3 gfx_sp_matrix(uint8_t parameters, const int32_t *addr) {
++#ifdef TARGET_XSDK
++    gXsdkProfMatrices++;
++#endif
+ 
+     Mat4 matrix;
+ 
+@@ -725,7 +783,19 @@ static OPTIMIZE_O3 void gfx_local_to_world_space(OUT Vec3f pos, OUT Vec3f normal
+     }
+ }
+ 
+-static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {
++static void OPTIMIZE_O3 gfx_sp_vertex_timed(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor);
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_vertex_vmx.h"
++#endif
++static void gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {
++    XP_B(XP_VERTEX);
++#ifdef TARGET_XSDK
++    if (!xsdk_vmx_vertices(n_vertices, dest_index, vertices, luaVertexColor))
++#endif
++    gfx_sp_vertex_timed(n_vertices, dest_index, vertices, luaVertexColor);
++    XP_E(XP_VERTEX);
++}
++static void OPTIMIZE_O3 gfx_sp_vertex_timed(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {
+     if (!vertices) { return; }
+ 
+     Vec3f globalLightCached[2];
+@@ -733,14 +803,14 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+     if ((rsp.geometry_mode & G_LIGHTING) && !(rsp.geometry_mode & G_LIGHT_MAP_EXT)) {
+         for (int i = 0; i < 2; i++) {
+             for (int j = 0; j < 3; j++)
+-                globalLightCached[i][j] = gLightingColor[i][j] / 255.0f;
++                globalLightCached[i][j] = sU8ToUnit[gLightingColor[i][j]]; // XSDK-SPEED2
+         }
+     }
+ 
+     if (luaVertexColor) {
+         if (!(rsp.geometry_mode & G_LIGHTING)) {
+             for (int i = 0; i < 3; i ++) {
+-                vertexColorCached[i] = gVertexColor[i] / 255.0f;
++                vertexColorCached[i] = sU8ToUnit[gVertexColor[i]];
+             }
+         }
+     }
+@@ -752,6 +822,9 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+     __m128 mat3 = _mm_load_ps(rsp.MP_matrix[3]);
+ #endif
+ 
++#ifdef TARGET_XSDK
++    gXsdkProfVertices += n_vertices; // XSDK-SPEED2-COUNT
++#endif
+     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
+         const Vtx_t *v = &vertices[i].v;
+         const Vtx_tn *vn = &vertices[i].n;
+@@ -795,9 +868,9 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+                 rsp.lights_changed = false;
+             }
+ 
+-            float r = rsp.current_lights[rsp.current_num_lights - 1].col[0] * globalLightCached[1][0];
+-            float g = rsp.current_lights[rsp.current_num_lights - 1].col[1] * globalLightCached[1][1];
+-            float b = rsp.current_lights[rsp.current_num_lights - 1].col[2] * globalLightCached[1][2];
++            float r = sU8ToFloat[rsp.current_lights[rsp.current_num_lights - 1].col[0]] * globalLightCached[1][0];
++            float g = sU8ToFloat[rsp.current_lights[rsp.current_num_lights - 1].col[1]] * globalLightCached[1][1];
++            float b = sU8ToFloat[rsp.current_lights[rsp.current_num_lights - 1].col[2]] * globalLightCached[1][2];
+ 
+             signed char nx = vn->n[0];
+             signed char ny = vn->n[1];
+@@ -823,18 +896,19 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+                 SUPPORT_CHECK(absi(nx) + absi(ny) + absi(nz) == 127);
+             }
+ 
++            const float fnx = sS8ToFloat[(uint8_t) nx], fny = sS8ToFloat[(uint8_t) ny], fnz = sS8ToFloat[(uint8_t) nz];
+             for (int32_t i = 0; i < rsp.current_num_lights - 1; i++) {
+                 float intensity = 0;
+ 
+-                intensity += nx * rsp.current_lights_coeffs[i][0];
+-                intensity += ny * rsp.current_lights_coeffs[i][1];
+-                intensity += nz * rsp.current_lights_coeffs[i][2];
++                intensity += fnx * rsp.current_lights_coeffs[i][0];
++                intensity += fny * rsp.current_lights_coeffs[i][1];
++                intensity += fnz * rsp.current_lights_coeffs[i][2];
+ 
+-                intensity /= 127.0f;
++                intensity *= (1.0f / 127.0f);
+                 if (intensity > 0.0f) {
+-                    r += intensity * rsp.current_lights[i].col[0] * globalLightCached[0][0];
+-                    g += intensity * rsp.current_lights[i].col[1] * globalLightCached[0][1];
+-                    b += intensity * rsp.current_lights[i].col[2] * globalLightCached[0][2];
++                    r += intensity * sU8ToFloat[rsp.current_lights[i].col[0]] * globalLightCached[0][0];
++                    g += intensity * sU8ToFloat[rsp.current_lights[i].col[1]] * globalLightCached[0][1];
++                    b += intensity * sU8ToFloat[rsp.current_lights[i].col[2]] * globalLightCached[0][2];
+                 }
+             }
+ 
+@@ -950,9 +1024,9 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+             }
+         } else {
+             if (!(rsp.geometry_mode & G_LIGHT_MAP_EXT) && luaVertexColor) {
+-                d->color.r = v->cn[0] * vertexColorCached[0];
+-                d->color.g = v->cn[1] * vertexColorCached[1];
+-                d->color.b = v->cn[2] * vertexColorCached[2];
++                d->color.r = sU8ToFloat[v->cn[0]] * vertexColorCached[0];
++                d->color.g = sU8ToFloat[v->cn[1]] * vertexColorCached[1];
++                d->color.b = sU8ToFloat[v->cn[2]] * vertexColorCached[2];
+             } else {
+                 d->color.r = v->cn[0];
+                 d->color.g = v->cn[1];
+@@ -1004,22 +1078,98 @@ static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, cons
+     }
+ }
+ 
+-static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
+-    struct GfxVertex *v1 = &rsp.loaded_vertices[vtx1_idx];
+-    struct GfxVertex *v2 = &rsp.loaded_vertices[vtx2_idx];
+-    struct GfxVertex *v3 = &rsp.loaded_vertices[vtx3_idx];
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_gfx_split.h" // XSDK-GFX-SPLIT (scripts/patch-gfx-split.py)
++#else
++#define XSDK_GEOMODE rsp.geometry_mode
++#endif
++static void OPTIMIZE_O3 gfx_sp_tri1_timed(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx);
++static inline void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
++#ifdef TARGET_XSDK
++    if (sXsdkSplit) {
++        if (gXsdkWkOn) {   // x57: timing the game thread's triangle step (xsdk-wktime.txt)
++            const unsigned t = xsdk_wk_tb();
++            xsdk_split_tri(vtx1_idx, vtx2_idx, vtx3_idx);
++            gXsdkGtTicks[XG_TRI] += xsdk_wk_tb() - t;
++            gXsdkGtCount[XG_TRI]++;
++            return;
++        }
++        xsdk_split_tri(vtx1_idx, vtx2_idx, vtx3_idx);
++        return;
++    }
++#endif
++    gfx_sp_tri1_timed(vtx1_idx, vtx2_idx, vtx3_idx); // not timed: a timer per triangle costs too much
++}
++#ifdef TARGET_XSDK
++// XSDK-TRI-CACHE (scripts/patch-tri-cache.py): the previous triangle's state, reused when nothing changed
++struct XsdkTriKey {
++    uint32_t geometry_mode, other_mode_l, other_mode_h, x_adjust_4by3, filtering;
++    struct CombineMode combine_mode;
++    struct TextureTile texture_tile;
++    const void *tex1_addr;
++    struct RGBA fog_color;
++    uint8_t fog_global[3];
++    struct RenderingState rs;
++};
++static struct XsdkTriKey sXsdkTriKey;
++static bool sXsdkTriValid;
++static struct ColorCombiner *sXsdkTriComb;
++static uint8_t sXsdkTriNumInputs;
++static bool sXsdkTriUsedTex[2], sXsdkTriUseTexture, sXsdkTriZ01;
++static float sXsdkTriTex[5], sXsdkTriFog[3];
++
++static inline void xsdk_tri_key(struct XsdkTriKey *k) {
++    memset(k, 0, sizeof(*k));  // padding too, for memcmp
++    k->geometry_mode = XSDK_GEOMODE;
++    k->other_mode_l = rdp.other_mode_l;
++    k->other_mode_h = rdp.other_mode_h;
++    k->x_adjust_4by3 = gfx_current_dimensions.x_adjust_4by3;
++    k->filtering = configFiltering;
++    k->combine_mode = rdp.combine_mode;
++    k->texture_tile = rdp.texture_tile;
++    k->tex1_addr = rdp.loaded_texture[1].addr;
++    k->fog_color = rdp.fog_color;
++    k->fog_global[0] = gFogColor[0];
++    k->fog_global[1] = gFogColor[1];
++    k->fog_global[2] = gFogColor[2];
++    k->rs = rendering_state;
++}
++#endif
++
++static void OPTIMIZE_O3 xsdk_tri_body(struct GfxVertex *v1, struct GfxVertex *v2, struct GfxVertex *v3, bool culled_already);
++static void OPTIMIZE_O3 gfx_sp_tri1_timed(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
++    xsdk_tri_body(&rsp.loaded_vertices[vtx1_idx], &rsp.loaded_vertices[vtx2_idx], &rsp.loaded_vertices[vtx3_idx], false);
++}
++static void OPTIMIZE_O3 xsdk_tri_body(struct GfxVertex *v1, struct GfxVertex *v2, struct GfxVertex *v3, bool culled_already) {
+     struct GfxVertex *v_arr[3] = {v1, v2, v3};
++    if (culled_already) { goto xsdk_after_cull; } // XSDK-GFX-SPLIT: tested by the game's thread
+ 
++#ifdef TARGET_XSDK
++    gXsdkProfTriangles++;
++#endif
+     if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {
+         // The whole triangle lies outside the visible area
++#ifdef TARGET_XSDK
++        gXsdkProfCulled++;
++#endif
+         return;
+     }
+ 
+-    if ((rsp.geometry_mode & G_CULL_BOTH) != 0) {
+-        float dx1 = v1->x / (v1->w) - v2->x / (v2->w);
+-        float dy1 = v1->y / (v1->w) - v2->y / (v2->w);
+-        float dx2 = v3->x / (v3->w) - v2->x / (v2->w);
+-        float dy2 = v3->y / (v3->w) - v2->y / (v2->w);
++    if ((XSDK_GEOMODE & G_CULL_BOTH) != 0) {
++#ifdef TARGET_XSDK
++        // XSDK-TRI-SPEED: no divides. cross = N / (w1 * w2^2 * w3), and the sign flip below for an odd number
++        // of negative w's makes the result's sign that of N * w2.
++        float cross = (v1->x * v2->w - v2->x * v1->w) * (v3->y * v2->w - v2->y * v3->w)
++                    - (v1->y * v2->w - v2->y * v1->w) * (v3->x * v2->w - v2->x * v3->w);
++        if (v2->w < 0) {
++            cross = -cross;
++        }
++#else
++        const float rw1 = 1.0f / v1->w, rw2 = 1.0f / v2->w, rw3 = 1.0f / v3->w;
++        float dx1 = v1->x * rw1 - v2->x * rw2;
++        float dy1 = v1->y * rw1 - v2->y * rw2;
++        float dx2 = v3->x * rw3 - v2->x * rw2;
++        float dy2 = v3->y * rw3 - v2->y * rw2;
+         float cross = dx1 * dy2 - dy1 * dx2;
+ 
+         if ((v1->w < 0) ^ (v2->w < 0) ^ (v3->w < 0)) {
+@@ -1027,18 +1177,27 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+             // If all vertices lie behind the eye, the triangle will be rejected anyway.
+             cross = -cross;
+         }
++#endif
+ 
+         // Invert culling: back becomes front and front becomes back
+-        if (rsp.geometry_mode & G_CULL_INVERT_EXT) {
++        if (XSDK_GEOMODE & G_CULL_INVERT_EXT) {
+             cross = -cross;
+         }
+ 
+-        switch (rsp.geometry_mode & G_CULL_BOTH) {
++        switch (XSDK_GEOMODE & G_CULL_BOTH) {
+             case G_CULL_FRONT:
++#ifdef TARGET_XSDK
++                if (cross <= 0) { gXsdkProfCulled++; return; }
++#else
+                 if (cross <= 0) return;
++#endif
+                 break;
+             case G_CULL_BACK:
++#ifdef TARGET_XSDK
++                if (cross >= 0) { gXsdkProfCulled++; return; }
++#else
+                 if (cross >= 0) return;
++#endif
+                 break;
+             case G_CULL_BOTH:
+                 // Why is this even an option?
+@@ -1048,7 +1207,26 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+         }
+     }
+ 
+-    bool depth_test = (rsp.geometry_mode & G_ZBUFFER) == G_ZBUFFER;
++xsdk_after_cull:;
++#ifdef TARGET_XSDK
++    // a changed texture matters only if this state's shader uses it (as in the full path below)
++    if (sXsdkTriValid && !rdp.viewport_or_scissor_changed && !(rdp.textures_changed[0] && sXsdkTriUsedTex[0])
++        && !(rdp.textures_changed[1] && sXsdkTriUsedTex[1])) {
++        bool same;
++        if (sXsdkGeoMode == &sXsdkGeoWorker) {
++            same = sXsGen == sXsdkTriGen;   // XSDK-TRI-EMIT: no state change since the saved state
++        } else {
++            struct XsdkTriKey key;
++            xsdk_tri_key(&key);
++            same = memcmp(&key, &sXsdkTriKey, sizeof(key)) == 0;
++        }
++        if (same) {
++            gXsdkProfTriReused++;
++            goto xsdk_tri_emit;
++        }
++    }
++#endif
++    bool depth_test = (XSDK_GEOMODE & G_ZBUFFER) == G_ZBUFFER;
+     if (depth_test != rendering_state.depth_test) {
+         gfx_flush();
+         gfx_rapi->set_depth_test(depth_test);
+@@ -1094,7 +1272,7 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+     cm->use_dither   = (rdp.other_mode_l & G_AC_DITHER)               == G_AC_DITHER;
+     cm->use_2cycle   = (rdp.other_mode_h & (3U << G_MDSFT_CYCLETYPE)) == G_CYC_2CYCLE;
+     cm->use_fog      = (rdp.other_mode_l >> 30)                       == G_BL_CLR_FOG;
+-    cm->light_map    = (rsp.geometry_mode & G_LIGHT_MAP_EXT)          == G_LIGHT_MAP_EXT;
++    cm->light_map    = (XSDK_GEOMODE & G_LIGHT_MAP_EXT)          == G_LIGHT_MAP_EXT;
+ 
+     if (cm->texture_edge) {
+         cm->use_alpha = true;
+@@ -1150,9 +1328,58 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+     bool use_texture = used_textures[0] || used_textures[1];
+     uint32_t tex_width = (rdp.texture_tile.lrs - rdp.texture_tile.uls + 4) / 4;
+     uint32_t tex_height = (rdp.texture_tile.lrt - rdp.texture_tile.ult + 4) / 4;
++    float tex_inv_w = 1.0f / (float) tex_width, tex_inv_h = 1.0f / (float) tex_height;
++    float tex_off_u = (float) (rdp.texture_tile.uls * 8), tex_off_v = (float) (rdp.texture_tile.ult * 8);
++    float tex_lin = ((rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT) ? 0.5f : 0.0f;
++    float fog_rgb[3] = { 0, 0, 0 };
++    if (cm->use_fog) {
++        fog_rgb[0] = sU8ToUnit[rdp.fog_color.r] * sU8ToUnit[gFogColor[0]];
++        fog_rgb[1] = sU8ToUnit[rdp.fog_color.g] * sU8ToUnit[gFogColor[1]];
++        fog_rgb[2] = sU8ToUnit[rdp.fog_color.b] * sU8ToUnit[gFogColor[2]];
++    }
+ 
+     bool z_is_from_0_to_1 = gfx_rapi->z_is_from_0_to_1();
++#ifdef TARGET_XSDK
++    // remember the state this triangle ended with; the next one reuses it if nothing changed
++    xsdk_tri_key(&sXsdkTriKey);
++    sXsdkTriValid = true;
++    sXsdkTriGen = sXsGen;
++    sXeVPlanValid = false;   // XSDK-TRI-VMX
++    sXsdkTriComb = comb;
++    sXsdkTriNumInputs = num_inputs;
++    sXsdkTriUsedTex[0] = used_textures[0];
++    sXsdkTriUsedTex[1] = used_textures[1];
++    sXsdkTriUseTexture = use_texture;
++    sXsdkTriZ01 = z_is_from_0_to_1;
++    sXsdkTriTex[0] = tex_inv_w; sXsdkTriTex[1] = tex_inv_h; sXsdkTriTex[2] = tex_off_u;
++    sXsdkTriTex[3] = tex_off_v; sXsdkTriTex[4] = tex_lin;
++    sXsdkTriFog[0] = fog_rgb[0]; sXsdkTriFog[1] = fog_rgb[1]; sXsdkTriFog[2] = fog_rgb[2];
++    if (0) {
++xsdk_tri_emit:
++        comb = sXsdkTriComb;
++        cm = &comb->cm;
++        num_inputs = sXsdkTriNumInputs;
++        used_textures[0] = sXsdkTriUsedTex[0];
++        used_textures[1] = sXsdkTriUsedTex[1];
++        use_texture = sXsdkTriUseTexture;
++        z_is_from_0_to_1 = sXsdkTriZ01;
++        tex_inv_w = sXsdkTriTex[0]; tex_inv_h = sXsdkTriTex[1]; tex_off_u = sXsdkTriTex[2];
++        tex_off_v = sXsdkTriTex[3]; tex_lin = sXsdkTriTex[4];
++        fog_rgb[0] = sXsdkTriFog[0]; fog_rgb[1] = sXsdkTriFog[1]; fog_rgb[2] = sXsdkTriFog[2];
++    }
++#endif
+ 
++#ifdef TARGET_XSDK
++    // XSDK-TRI-EMIT (scripts/patch-tri-emit.py)
++    if (num_inputs <= XSDK_EMIT_MAX_INPUTS && sXsEmitChecks >= XSDK_EMIT_CHECKS && sXsEmitBad == 0) {
++        XSDK_WK_BEGIN(wk_emit);
++        buf_vbo_len = xsdk_tri_write(buf_vbo, buf_vbo_len, v_arr, comb, cm, num_inputs, use_texture, z_is_from_0_to_1,
++                                    tex_off_u, tex_off_v, tex_lin, tex_inv_w, tex_inv_h, fog_rgb);
++        XSDK_WK_END(XW_EMIT, wk_emit);
++    } else
++#endif
++    {
++    const size_t xsdk_emit_start = buf_vbo_len;
+     for (int32_t i = 0; i < 3; i++) {
+         float z = v_arr[i]->z, w = v_arr[i]->w;
+         if (z_is_from_0_to_1) {
+@@ -1164,25 +1391,16 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+         buf_vbo[buf_vbo_len++] = w;
+ 
+         if (use_texture) {
+-            float u = (v_arr[i]->u - rdp.texture_tile.uls * 8) / 32.0f;
+-            float v = (v_arr[i]->v - rdp.texture_tile.ult * 8) / 32.0f;
+-            if ((rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT) {
+-                // Linear filter adds 0.5f to the coordinates (why?)
+-                u += 0.5f;
+-                v += 0.5f;
+-            }
+-            buf_vbo[buf_vbo_len++] = u / tex_width;
+-            buf_vbo[buf_vbo_len++] = v / tex_height;
++            // Linear filter adds 0.5f to the coordinates (tex_lin)
++            buf_vbo[buf_vbo_len++] = ((v_arr[i]->u - tex_off_u) * (1.0f / 32.0f) + tex_lin) * tex_inv_w;
++            buf_vbo[buf_vbo_len++] = ((v_arr[i]->v - tex_off_v) * (1.0f / 32.0f) + tex_lin) * tex_inv_h;
+         }
+ 
+         if (cm->use_fog) {
+-            f32 r = gFogColor[0] / 255.0f;
+-            f32 g = gFogColor[1] / 255.0f;
+-            f32 b = gFogColor[2] / 255.0f;
+-            buf_vbo[buf_vbo_len++] = (rdp.fog_color.r / 255.0f) * r;
+-            buf_vbo[buf_vbo_len++] = (rdp.fog_color.g / 255.0f) * g;
+-            buf_vbo[buf_vbo_len++] = (rdp.fog_color.b / 255.0f) * b;
+-            buf_vbo[buf_vbo_len++] = v_arr[i]->fog_z / 255.0f; // fog factor (not alpha)
++            buf_vbo[buf_vbo_len++] = fog_rgb[0];
++            buf_vbo[buf_vbo_len++] = fog_rgb[1];
++            buf_vbo[buf_vbo_len++] = fog_rgb[2];
++            buf_vbo[buf_vbo_len++] = sU8ToUnit[v_arr[i]->fog_z]; // fog factor (not alpha)
+         }
+ 
+         if (cm->light_map) {
+@@ -1234,25 +1452,37 @@ static void OPTIMIZE_O3 gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t
+                         break;
+                 }
+                 if (a == 0) {
+-                    buf_vbo[buf_vbo_len++] = color->r / 255.0f;
+-                    buf_vbo[buf_vbo_len++] = color->g / 255.0f;
+-                    buf_vbo[buf_vbo_len++] = color->b / 255.0f;
++                    buf_vbo[buf_vbo_len++] = sU8ToUnit[color->r];
++                    buf_vbo[buf_vbo_len++] = sU8ToUnit[color->g];
++                    buf_vbo[buf_vbo_len++] = sU8ToUnit[color->b];
+                 } else {
+                     if (cm->use_fog && (color == &v_arr[i]->color || cm->light_map)) {
+                         // Shade alpha is 100% for fog
+                         buf_vbo[buf_vbo_len++] = 1.0f;
+                     } else {
+-                        buf_vbo[buf_vbo_len++] = color->a / 255.0f;
++                        buf_vbo[buf_vbo_len++] = sU8ToUnit[color->a];
+                     }
+                 }
+             }
+         }
++#ifdef TARGET_XSDK
++        while (buf_vbo_len & 3) { buf_vbo[buf_vbo_len++] = 0.0f; }   // XSDK-TRI-VMX: corner padded to 16 bytes
++#endif
+         /*struct RGBA *color = &v_arr[i]->color;
+         buf_vbo[buf_vbo_len++] = color->r / 255.0f;
+         buf_vbo[buf_vbo_len++] = color->g / 255.0f;
+         buf_vbo[buf_vbo_len++] = color->b / 255.0f;
+         buf_vbo[buf_vbo_len++] = color->a / 255.0f;*/
+     }
++#ifdef TARGET_XSDK
++    if (num_inputs <= XSDK_EMIT_MAX_INPUTS && sXsEmitChecks < XSDK_EMIT_CHECKS) {
++        xsdk_tri_emit_check(buf_vbo, xsdk_emit_start, buf_vbo_len, v_arr, comb, cm, num_inputs, use_texture,
++                            z_is_from_0_to_1, tex_off_u, tex_off_v, tex_lin, tex_inv_w, tex_inv_h, fog_rgb);
++    }
++#else
++    (void)xsdk_emit_start;
++#endif
++    }
+     if (++buf_vbo_num_tris == MAX_BUFFERED) {
+         gfx_flush();
+     }
+@@ -1591,16 +1821,16 @@ static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lr
+     // The coordinates for texture rectangle shall bypass the viewport setting
+     struct Box default_viewport = {0, 0, gfx_current_dimensions.width, gfx_current_dimensions.height};
+     struct Box viewport_saved = rdp.viewport;
+-    uint32_t geometry_mode_saved = rsp.geometry_mode;
++    uint32_t geometry_mode_saved = XSDK_GEOMODE;
+ 
+     rdp.viewport = default_viewport;
+     rdp.viewport_or_scissor_changed = true;
+-    rsp.geometry_mode = 0;
++    XSDK_GEOMODE = 0;
+ 
+-    gfx_sp_tri1(MAX_VERTICES + 0, MAX_VERTICES + 1, MAX_VERTICES + 3);
+-    gfx_sp_tri1(MAX_VERTICES + 1, MAX_VERTICES + 2, MAX_VERTICES + 3);
++    gfx_sp_tri1_timed(MAX_VERTICES + 0, MAX_VERTICES + 1, MAX_VERTICES + 3);
++    gfx_sp_tri1_timed(MAX_VERTICES + 1, MAX_VERTICES + 2, MAX_VERTICES + 3);
+ 
+-    rsp.geometry_mode = geometry_mode_saved;
++    XSDK_GEOMODE = geometry_mode_saved;
+     rdp.viewport = viewport_saved;
+     rdp.viewport_or_scissor_changed = true;
+ 
+@@ -1722,11 +1952,169 @@ static inline void *seg_addr(uintptr_t w1) {
+ #define C0(pos, width) ((cmd->words.w0 >> (pos)) & ((1U << width) - 1))
+ #define C1(pos, width) ((cmd->words.w1 >> (pos)) & ((1U << width) - 1))
+ 
++#ifdef TARGET_XSDK
++// XSDK-GFX-SPLIT: the commands the drawing worker plays (cases copied from gfx_run_dl by scripts/patch-gfx-split.py)
++static void OPTIMIZE_O3 xsdk_b_cmd(Gfx *cmd) {
++    uint32_t opcode = cmd->words.w0 >> 24;
++    switch (opcode) {
++            case (uint8_t)G_SETOTHERMODE_L:
++#ifdef F3DEX_GBI_2
++                gfx_sp_set_other_mode(31 - C0(8, 8) - C0(0, 8), C0(0, 8) + 1, cmd->words.w1);
++#else
++                gfx_sp_set_other_mode(C0(8, 8), C0(0, 8), cmd->words.w1);
++#endif
++                break;
++            case (uint8_t)G_SETOTHERMODE_H:
++#ifdef F3DEX_GBI_2
++                gfx_sp_set_other_mode(63 - C0(8, 8) - C0(0, 8), C0(0, 8) + 1, (uint64_t) cmd->words.w1 << 32);
++#else
++                gfx_sp_set_other_mode(C0(8, 8) + 32, C0(0, 8), (uint64_t) cmd->words.w1 << 32);
++#endif
++                break;
++
++            // RDP Commands:
++            case G_SETTIMG:
++                gfx_dp_set_texture_image(C0(21, 3), C0(19, 2), C0(0, 10), seg_addr(cmd->words.w1));
++                break;
++            case G_LOADBLOCK:
++                gfx_dp_load_block(C1(24, 3), C0(12, 12), C0(0, 12), C1(12, 12), C1(0, 12));
++                break;
++            case G_LOADTILE:
++                gfx_dp_load_tile(C1(24, 3), C0(12, 12), C0(0, 12), C1(12, 12), C1(0, 12));
++                break;
++            case G_SETTILE:
++                gfx_dp_set_tile(C0(21, 3), C0(19, 2), C0(9, 9), C0(0, 9), C1(24, 3), C1(20, 4), C1(18, 2), C1(14, 4), C1(10, 4), C1(8, 2), C1(4, 4), C1(0, 4));
++                break;
++            case G_SETTILESIZE:
++                gfx_dp_set_tile_size(C1(24, 3), C0(12, 12), C0(0, 12), C1(12, 12), C1(0, 12));
++                break;
++            case G_LOADTLUT:
++                gfx_dp_load_tlut(C1(24, 3), C1(14, 10));
++                break;
++            case G_SETENVCOLOR:
++                gfx_dp_set_env_color(C1(24, 8), C1(16, 8), C1(8, 8), C1(0, 8));
++                break;
++            case G_SETENVRGB:
++                gfx_dp_set_env_rgb(C1(24, 8), C1(16, 8), C1(8, 8));
++                break;
++            case G_SETPRIMCOLOR:
++                gfx_dp_set_prim_color(C1(24, 8), C1(16, 8), C1(8, 8), C1(0, 8));
++                break;
++            case G_SETFOGCOLOR:
++                gfx_dp_set_fog_color(C1(24, 8), C1(16, 8), C1(8, 8), C1(0, 8));
++                break;
++            case G_SETFILLCOLOR:
++                gfx_dp_set_fill_color(cmd->words.w1);
++                break;
++            case G_SETCOMBINE:
++                gfx_dp_set_combine_mode(
++                    color_comb_rgb  (C0(20, 4), C1(28, 4), C0(15, 5), C1(15, 3), 0),
++                    color_comb_alpha(C0(12, 3), C1(12, 3), C0(9, 3),  C1(9, 3),  0),
++                    color_comb_rgb  (C0(5, 4),  C1(24, 4), C0(0, 5),  C1(6, 3),  1),
++                    color_comb_alpha(C1(21, 3), C1(3, 3),  C1(18, 3), C1(0, 3),  1));
++                break;
++            // G_SETPRIMCOLOR, G_CCMUX_PRIMITIVE, G_ACMUX_PRIMITIVE, is used by Goddard
++            // G_CCMUX_TEXEL1, LOD_FRACTION is used in Bowser room 1
++            case G_TEXRECT:
++            case G_TEXRECTFLIP:
++            {
++                int32_t lrx, lry, tile, ulx, uly;
++                uint32_t uls, ult, dsdx, dtdy;
++                tile = 0;
++#ifdef GBI_NO_MULTI_COMMANDS
++                lrx = (int32_t) (C0(13, 11) << 21) >> 19;
++                lry = (int32_t) (C0(4, 9) << 23) >> 21;
++                ulx = (int32_t) (C1(21, 11) << 21) >> 19;
++                uly = (int32_t) (C1(12, 9) << 23) >> 21;
++                uls = 0;
++                ult = 0;
++                dsdx = C1(4, 8) << 6;
++                dtdy = (C1(0, 4) << 10) | (C0(0, 4) << 6);
++#else
++#ifdef F3DEX_GBI_2E
++                lrx = (int32_t)(C0(0, 24) << 8) >> 8;
++                lry = (int32_t)(C1(0, 24) << 8) >> 8;
++                ++cmd;
++                ulx = (int32_t)(C0(0, 24) << 8) >> 8;
++                uly = (int32_t)(C1(0, 24) << 8) >> 8;
++                ++cmd;
++                uls = C0(16, 16);
++                ult = C0(0, 16);
++                dsdx = C1(16, 16);
++                dtdy = C1(0, 16);
++#else
++                lrx = C0(12, 12);
++                lry = C0(0, 12);
++                tile = C1(24, 3);
++                ulx = C1(12, 12);
++                uly = C1(0, 12);
++                ++cmd;
++                uls = C1(16, 16);
++                ult = C1(0, 16);
++                ++cmd;
++                dsdx = C1(16, 16);
++                dtdy = C1(0, 16);
++#endif
++#endif
++                gfx_dp_texture_rectangle(ulx, uly, lrx, lry, tile, uls, ult, dsdx, dtdy, opcode == G_TEXRECTFLIP);
++                break;
++            }
++            case G_FILLRECT:
++#ifdef GBI_NO_MULTI_COMMANDS
++            {
++                int32_t lrx, lry, ulx, uly;
++                uly = (int32_t) (C0(12, 12) << 20) >> 18;
++                lry = (int32_t) (C0(0, 12) << 20) >> 18;
++                ulx = (int32_t) (C1(16, 16) << 16) >> 14;
++                lrx = (int32_t) (C1(0, 16) << 16) >> 14;
++                gfx_dp_fill_rectangle(ulx, uly, lrx, lry);
++                break;
++            }
++#else
++#ifdef F3DEX_GBI_2E
++            {
++                int32_t lrx, lry, ulx, uly;
++                lrx = (int32_t)(C0(0, 24) << 8) >> 8;
++                lry = (int32_t)(C1(0, 24) << 8) >> 8;
++                ++cmd;
++                ulx = (int32_t)(C0(0, 24) << 8) >> 8;
++                uly = (int32_t)(C1(0, 24) << 8) >> 8;
++                gfx_dp_fill_rectangle(ulx, uly, lrx, lry);
++                break;
++            }
++#else
++                gfx_dp_fill_rectangle(C1(12, 12), C1(0, 12), C0(12, 12), C0(0, 12));
++                break;
++#endif
++#endif
++            case G_SETSCISSOR:
++                gfx_dp_set_scissor(C1(24, 2), C0(12, 12), C0(0, 12), C1(12, 12), C1(0, 12));
++                break;
++            case G_SETZIMG:
++                gfx_dp_set_z_image(seg_addr(cmd->words.w1));
++                break;
++            case G_SETCIMG:
++                gfx_dp_set_color_image(C0(21, 3), C0(19, 2), C0(0, 11), seg_addr(cmd->words.w1));
++                break;
++            default:
++                ext_gfx_run_dl(cmd);
++                break;
++    }
++}
++#endif
++
+ static void OPTIMIZE_O3 gfx_run_dl(Gfx* cmd) {
+     if (!cmd) { return; }
+ 
+     for (;;) {
+         uint32_t opcode = cmd->words.w0 >> 24;
++#ifdef TARGET_XSDK
++        gXsdkProfCommands++;
++        if (sXsdkSplit) {
++            int n = xsdk_split_cmd(cmd);
++            if (n) { cmd += n; continue; }
++        }
++#endif
+ 
+         switch (opcode) {
+             // RSP commands:
+@@ -1982,6 +2370,7 @@ void gfx_init(struct GfxWindowManagerAPI *wapi, struct GfxRenderingAPI *rapi, co
+     gfx_rapi = rapi;
+     gfx_wapi->init(window_title);
+     gfx_rapi->init();
++    gfx_init_speed_tables();
+ 
+     gfx_cc_precomp();
+ 
+@@ -2028,20 +2417,46 @@ void gfx_run(Gfx *commands) {
+ 
+     //double t0 = gfx_wapi->get_time();
+     gfx_rapi->start_frame();
++#ifdef TARGET_XSDK
++    // XSDK-TEXTURE-BUDGET: drop every texture when they take too much memory (scripts/patch-texture-budget.py)
++    {
++        extern bool gfx_xsdk_textures_over_budget(void);
++        extern void gfx_xsdk_free_textures(void);
++        if (gfx_xsdk_textures_over_budget()) {
++            gfx_xsdk_free_textures();
++            gfx_texture_cache_clear();
++            rendering_state.textures[0] = NULL;
++            rendering_state.textures[1] = NULL;
++        }
++        sXsdkTriValid = false; // XSDK-TRI-CACHE: a new frame starts with the full state work
++    }
++#endif
++    XP_B(XP_GFX_DL);
++#ifdef TARGET_XSDK
++    bool xsdk_split = xsdk_split_begin();
++    gfx_run_dl(commands);
++    if (xsdk_split) { xsdk_split_end(); }
++#else
+     gfx_run_dl(commands);
++#endif
++    XP_E(XP_GFX_DL);
+ }
+ 
+ void gfx_end_frame_render(void) {
++    XP_B(XP_END_FRAME);
+     gfx_flush();
+     gfx_rapi->end_frame();
++    XP_E(XP_END_FRAME);
+ }
+ 
+ void gfx_display_frame(void) {
++    XP_B(XP_PRESENT);
+     gfx_wapi->swap_buffers_begin();
+     if (!dropped_frame) {
+         gfx_rapi->finish_render();
+         gfx_wapi->swap_buffers_end();
+     }
++    XP_E(XP_PRESENT);
+ }
+ 
+ void gfx_end_frame(void) {
+@@ -2220,7 +2635,18 @@ void gfx_pc_precomp_shader(uint32_t rgb1, uint32_t alpha1, uint32_t rgb2, uint32
+     gfx_dp_set_combine_mode(rgb1, alpha1, rgb2, alpha2);
+ 
+     struct CombineMode* cm = &rdp.combine_mode;
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++    // the precompiled flags are little-endian bitfield values: set each field
++    cm->flags = 0;
++    cm->use_alpha    = (flags >> 0) & 1;
++    cm->use_fog      = (flags >> 1) & 1;
++    cm->texture_edge = (flags >> 2) & 1;
++    cm->use_dither   = (flags >> 3) & 1;
++    cm->use_2cycle   = (flags >> 4) & 1;
++    cm->light_map    = (flags >> 5) & 1;
++#else
+     cm->flags = flags;
++#endif
+ 
+     gfx_lookup_or_create_color_combiner(cm);
+ }
+diff --git a/src/pc/loading.h b/src/pc/loading.h
+index 62b725fd7..866312a6b 100644
+--- a/src/pc/loading.h
++++ b/src/pc/loading.h
+@@ -1,7 +1,7 @@
+ #ifndef LOADING_HEADER
+ #define LOADING_HEADER
+ 
+-#if !defined(WAPI_DUMMY)
++#if !defined(WAPI_DUMMY) && !defined(TARGET_XSDK)
+ #define LOADING_SCREEN_SUPPORTED
+ #endif
+ 
+diff --git a/src/pc/lua/smlua.c b/src/pc/lua/smlua.c
+index cd2502050..2f17a2e66 100644
+--- a/src/pc/lua/smlua.c
++++ b/src/pc/lua/smlua.c
+@@ -1,4 +1,5 @@
+ #include "smlua.h"
++#include "pc/xsdk/xsdk_platform.h"
+ #include "pc/lua/smlua_require.h"
+ #include "pc/lua/smlua_live_reload.h"
+ #include "game/hardcoded.h"
+@@ -123,6 +124,10 @@ static bool smlua_check_binary_header(struct ModFile *file) {
+             return false;
+         }
+ 
++#ifdef TARGET_XSDK
++        f_close(f);
++        return true; // x74: lundump (patch-lua-undump-le.py) takes PC and 360 chunks and checks the header
++#endif
+         // Read the rest of the header
+         u8 header[28];
+         if (f_read(header, 1, 28, f) != 28) {
+@@ -351,6 +356,9 @@ void smlua_init(void) {
+         gLuaLastHookMod = mod;
+         gLuaLoadingMod->customBehaviorIndex = 0;
+         gPcDebug.lastModRun = gLuaActiveMod;
++#ifdef TARGET_XSDK
++        const unsigned xsdkModStart = xsdk_ms(); // XSDK-STARTUP
++#endif
+         for (int j = 0; j < mod->fileCount; j++) {
+             struct ModFile* file = &mod->files[j];
+             // skip loading non-lua files
+@@ -382,6 +390,9 @@ void smlua_init(void) {
+         gLuaActiveMod = NULL;
+         gLuaActiveModFile = NULL;
+         gLuaLoadingMod = NULL;
++#ifdef TARGET_XSDK
++        XSDK_CHECKPOINT("lua: %s took %u ms", mod->relativePath, xsdk_ms() - xsdkModStart);
++#endif
+     }
+ 
+     smlua_call_event_hooks(HOOK_ON_MODS_LOADED);
+diff --git a/src/pc/lua/utils/smlua_audio_utils.c b/src/pc/lua/utils/smlua_audio_utils.c
+index e692476f4..64a3df717 100644
+--- a/src/pc/lua/utils/smlua_audio_utils.c
++++ b/src/pc/lua/utils/smlua_audio_utils.c
+@@ -181,10 +181,29 @@ void smlua_audio_utils_replace_sequence(u8 sequenceId, u8 bankId, u8 defaultVolu
+ static ma_engine sModAudioEngine;
+ static struct DynamicPool *sModAudioPool;
+ 
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_audio.h"
++#include "pc/xsdk/xsdk_platform.h"
++// Xbox 360: no miniaudio device; the xsdk audio thread pulls the mix at the console's 48 kHz
++static void xsdk_mod_audio_read(float *out, unsigned frames) {
++    ma_engine_read_pcm_frames(&sModAudioEngine, out, frames, NULL);
++}
++#endif
++
+ static void smlua_audio_custom_init(void) {
+     sModAudioPool = dynamic_pool_init();
+ 
++#ifdef TARGET_XSDK
++    ma_engine_config engineConfig = ma_engine_config_init();
++    engineConfig.noDevice = MA_TRUE;
++    engineConfig.channels = 2;
++    engineConfig.sampleRate = 48000;
++    ma_result result = ma_engine_init(&engineConfig, &sModAudioEngine);
++    if (result == MA_SUCCESS) { xsdk_audio_set_mod_mixer(xsdk_mod_audio_read); }
++    xsdk_checkpoint("mod audio: miniaudio engine %s (%d)", result == MA_SUCCESS ? "ready" : "FAILED", result);
++#else
+     ma_result result = ma_engine_init(NULL, &sModAudioEngine);
++#endif
+     if (result != MA_SUCCESS) {
+         LOG_ERROR("failed to init Miniaudio: %d", result);
+     }
+@@ -656,6 +675,9 @@ void audio_custom_shutdown(void) {
+ 
+ void smlua_audio_custom_deinit(void) {
+     if (sModAudioPool) {
++#ifdef TARGET_XSDK
++        xsdk_audio_set_mod_mixer(NULL); // the audio thread stops reading before sounds are freed
++#endif
+         audio_custom_shutdown();
+         free(sModAudioPool);
+         ma_engine_uninit(&sModAudioEngine);
+diff --git a/src/pc/lua/utils/smlua_misc_utils.c b/src/pc/lua/utils/smlua_misc_utils.c
+index 37ab42d83..70fe63368 100644
+--- a/src/pc/lua/utils/smlua_misc_utils.c
++++ b/src/pc/lua/utils/smlua_misc_utils.c
+@@ -11,6 +11,9 @@
+ #include "menu/star_select.h"
+ #include "pc/lua/smlua.h"
+ #include "smlua_misc_utils.h"
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_platform.h"
++#endif
+ #include "pc/debuglog.h"
+ #include "pc/mods/mod.h"
+ #include "pc/mods/mods.h"
+@@ -345,6 +348,10 @@ u32 allocate_mario_action(u32 actFlags) {
+         LOG_LUA("Cannot allocate more actions for group %u", actGroup);
+         return 0;
+     }
++#ifdef TARGET_XSDK
++    { static int n; if (n++ < 40) { xsdk_checkpoint("lua: allocate_mario_action(%08X) = %08X (mod %s)", (unsigned)actFlags,
++        (unsigned)((actFlags & ~ACT_INDEX_MASK) | ACT_FLAG_CUSTOM_ACTION | actIndex), gLuaActiveMod ? gLuaActiveMod->relativePath : "?"); } }
++#endif
+     return (actFlags & ~ACT_INDEX_MASK) | ACT_FLAG_CUSTOM_ACTION | actIndex;
+ }
+ 
+diff --git a/src/pc/lua/utils/smlua_model_utils.c b/src/pc/lua/utils/smlua_model_utils.c
+index 1437c00d7..7ad8c6e52 100644
+--- a/src/pc/lua/utils/smlua_model_utils.c
++++ b/src/pc/lua/utils/smlua_model_utils.c
+@@ -514,6 +514,12 @@ static void smlua_model_util_unregister_model_id(u32 id, struct ModelUtilsInfo *
+ }
+ 
+ // Links the regular model id created by DynOS to our models list
++// DYNOS-UNLOAD: the model with this id was unloaded; the next load of its extended id builds it again.
++void smlua_model_util_forget_model_id(u32 id) {
++    smlua_model_util_unregister_model_id(id, sModels, E_MODEL_MAX);
++    smlua_model_util_unregister_model_id(id, sCustomModels, sCustomModelsCount);
++}
++
+ void smlua_model_util_register_model_id(u32 id, const void *asset) {
+     if (id < VANILLA_ID_END) {
+         for (u32 i = 0; i < E_MODEL_MAX; i++) {
+diff --git a/src/pc/mixer.c b/src/pc/mixer.c
+index 059f335bb..14fcbd744 100644
+--- a/src/pc/mixer.c
++++ b/src/pc/mixer.c
+@@ -3,6 +3,15 @@
+ #include <string.h>
+ #include <ultra64.h>
+ #include "macros.h"
++// XSDK-SPEED2: timers (scripts/patch-gfx-speed2.py)
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ 
+ #ifdef __SSE4_1__
+ #include <immintrin.h>
+@@ -50,7 +59,7 @@ static struct {
+     union {
+         int16_t as_s16[2512 / sizeof(int16_t)];
+         uint8_t as_u8[2512];
+-    } buf;
++    } buf __attribute__((aligned(16))); // XSDK-MIXER-VMX: aligned for vector loads
+ } rspa;
+ 
+ static int16_t resample_table[64][4] = {
+@@ -88,6 +97,10 @@ static int16_t resample_table[64][4] = {
+     {0xffd8, 0x0e5f, 0x6696, 0x0b39}, {0xffdf, 0x0d46, 0x66ad, 0x0c39}
+ };
+ 
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_mixer_vmx.h"
++#endif
++
+ static inline int16_t OPTIMIZE_O3 clamp16(int32_t v) {
+     if (v < -0x8000) {
+         return -0x8000;
+@@ -207,7 +220,16 @@ void aSetLoopImpl(ADPCM_STATE *adpcm_loop_state) {
+     rspa.adpcm_loop_state = adpcm_loop_state;
+ }
+ 
+-void OPTIMIZE_O3 aADPCMdecImpl(uint8_t flags, ADPCM_STATE state) {
++static void OPTIMIZE_O3 aADPCMdecImpl_timed(uint8_t flags, ADPCM_STATE state);
++void aADPCMdecImpl(uint8_t flags, ADPCM_STATE state) {
++    XP_B(XP_MIX_ADPCM);
++#ifdef TARGET_XSDK
++    if (!(xsdk_vmx_on() && xsdk_vmx_adpcm(flags, state)))
++#endif
++    aADPCMdecImpl_timed(flags, state);
++    XP_E(XP_MIX_ADPCM);
++}
++static void OPTIMIZE_O3 aADPCMdecImpl_timed(uint8_t flags, ADPCM_STATE state) {
+ #if HAS_SSE41
+     const __m128i tblrev = _mm_setr_epi8(12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1, -1, -1);
+     const __m128i pos0 = _mm_set_epi8(3, -1, 3, -1, 2, -1, 2, -1, 1, -1, 1, -1, 0, -1, 0, -1);
+@@ -375,7 +397,16 @@ void OPTIMIZE_O3 aADPCMdecImpl(uint8_t flags, ADPCM_STATE state) {
+     memcpy(state, out - 16, 16 * sizeof(int16_t));
+ }
+ 
+-void OPTIMIZE_O3 aResampleImpl(uint8_t flags, uint16_t pitch, RESAMPLE_STATE state) {
++static void OPTIMIZE_O3 aResampleImpl_timed(uint8_t flags, uint16_t pitch, RESAMPLE_STATE state);
++void aResampleImpl(uint8_t flags, uint16_t pitch, RESAMPLE_STATE state) {
++    XP_B(XP_MIX_RESAMPLE);
++#ifdef TARGET_XSDK
++    if (!(xsdk_vmx_on() && xsdk_vmx_resample(flags, pitch, state)))
++#endif
++    aResampleImpl_timed(flags, pitch, state);
++    XP_E(XP_MIX_RESAMPLE);
++}
++static void OPTIMIZE_O3 aResampleImpl_timed(uint8_t flags, uint16_t pitch, RESAMPLE_STATE state) {
+     int16_t tmp[16];
+     int16_t *in_initial = rspa.buf.as_s16 + rspa.in / sizeof(int16_t);
+     int16_t *in = in_initial;
+@@ -528,7 +559,16 @@ void OPTIMIZE_O3 aResampleImpl(uint8_t flags, uint16_t pitch, RESAMPLE_STATE sta
+ }
+ 
+ 
+-void OPTIMIZE_O3 aEnvMixerImpl(uint8_t flags, ENVMIX_STATE state) {
++static void OPTIMIZE_O3 aEnvMixerImpl_timed(uint8_t flags, ENVMIX_STATE state);
++void aEnvMixerImpl(uint8_t flags, ENVMIX_STATE state) {
++    XP_B(XP_MIX_ENV);
++#ifdef TARGET_XSDK
++    if (xsdk_vmx_on()) xsdk_vmx_envmix(flags, state); else
++#endif
++    aEnvMixerImpl_timed(flags, state);
++    XP_E(XP_MIX_ENV);
++}
++static void OPTIMIZE_O3 aEnvMixerImpl_timed(uint8_t flags, ENVMIX_STATE state) {
+     int16_t *in = rspa.buf.as_s16 + rspa.in / sizeof(int16_t);
+     int16_t *dry[2] = {rspa.buf.as_s16 + rspa.out / sizeof(int16_t), rspa.buf.as_s16 + rspa.dry_right / sizeof(int16_t)};
+     int16_t *wet[2] = {rspa.buf.as_s16 + rspa.wet_left / sizeof(int16_t), rspa.buf.as_s16 + rspa.wet_right / sizeof(int16_t)};
+@@ -788,7 +828,13 @@ void OPTIMIZE_O3 aEnvMixerImpl(uint8_t flags, ENVMIX_STATE state) {
+ #endif
+ }
+ 
++static void aMixImpl_timed(int16_t gain, uint16_t in_addr, uint16_t out_addr);
+ void aMixImpl(int16_t gain, uint16_t in_addr, uint16_t out_addr) {
++    XP_B(XP_MIX_MIX);
++    aMixImpl_timed(gain, in_addr, out_addr);
++    XP_E(XP_MIX_MIX);
++}
++static void aMixImpl_timed(int16_t gain, uint16_t in_addr, uint16_t out_addr) {
+     int nbytes = ROUND_UP_32(rspa.nbytes);
+     int16_t *in = rspa.buf.as_s16 + in_addr / sizeof(int16_t);
+     int16_t *out = rspa.buf.as_s16 + out_addr / sizeof(int16_t);
+diff --git a/src/pc/mods/mod.c b/src/pc/mods/mod.c
+index aca944c85..944adaf90 100644
+--- a/src/pc/mods/mod.c
++++ b/src/pc/mods/mod.c
+@@ -1,5 +1,8 @@
+ #include <sys/stat.h>
+ #include "mod.h"
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_platform.h"
++#endif
+ #include "mods.h"
+ #include "mods_utils.h"
+ #include "mod_cache.h"
+@@ -153,11 +156,19 @@ void mod_activate(struct Mod* mod) {
+     // activate dynos models
+     for (int i = 0; i < mod->fileCount; i++) {
+         struct ModFile* file = &mod->files[i];
++#ifndef TARGET_XSDK
+         file->modifiedTimestamp = fs_sys_get_modified_time(file->cachedPath);
++#endif // XSDK-STARTUP2: only Lua live reload (mod dev mode) reads it
+         mod_cache_add(mod, file, false);
+ 
+         // forcefully update md5 hash
++        // XSDK-STARTUP: not on xsdk: the hashes are only for online players (scripts/patch-startup.py)
++#ifndef TARGET_XSDK
+         if (gNetworkType == NT_SERVER) {
++#else
++        xsdk_mod_cache_refresh(file); // x77
++        if (false) {
++#endif
+             mod_cache_update(mod, file);
+         }
+ 
+@@ -228,6 +239,12 @@ void mod_clear(struct Mod* mod) {
+     free(mod);
+ }
+ 
++#ifdef TARGET_XSDK
++// XSDK-STARTUP2: size from the folder listing (mod_load_files_dir), so the file needn't be opened
++static bool sXsdkSizeKnown = false;
++static u64 sXsdkSize = 0;
++#endif
++
+ static struct ModFile* mod_allocate_file(struct Mod* mod, char* relativePath) {
+     // actual allocation
+     if (mod->fileCount == mod->fileCapacity) {
+@@ -264,6 +281,15 @@ static struct ModFile* mod_allocate_file(struct Mod* mod, char* relativePath) {
+         return NULL;
+     }
+ 
++#ifdef TARGET_XSDK
++    if (sXsdkSizeKnown) {
++        sXsdkSizeKnown = false;
++        file->size = sXsdkSize;
++        mod->size += file->size;
++        return file;
++    }
++#endif
++
+     // open file
+     FILE* f = fopen(fullPath, "rb");
+     if (f == NULL) {
+@@ -319,7 +345,11 @@ static bool mod_load_files_dir(struct Mod* mod, char* fullPath, const char* subD
+ 
+         // Check if this is a directory
+         struct stat st = { 0 };
++#ifdef TARGET_XSDK
++        if (recursive && dir->d_type == DT_DIR) { // the listing says (no stat per file)
++#else
+         if (recursive && stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
++#endif
+             // Skip . and .. directories
+             if (strcmp(dir->d_name, ".") == 0 || strcmp(dir->d_name, "..") == 0) {
+                 continue;
+@@ -345,6 +375,13 @@ static bool mod_load_files_dir(struct Mod* mod, char* fullPath, const char* subD
+         if (!fileTypeMatch) { continue; }
+ 
+         // allocate file
++#ifdef TARGET_XSDK
++        {
++            unsigned long long size = 0;
++            sXsdkSizeKnown = xsdk_dirent_size(d, dir, &size) != 0;
++            sXsdkSize = size;
++        }
++#endif
+         struct ModFile* file = mod_allocate_file(mod, relativePath);
+         if (file == NULL) {
+             return false;
+diff --git a/src/pc/mods/mod_cache.c b/src/pc/mods/mod_cache.c
+index 3df1f378d..22ca75e07 100644
+--- a/src/pc/mods/mod_cache.c
++++ b/src/pc/mods/mod_cache.c
+@@ -9,6 +9,10 @@
+ #include "mods_utils.h"
+ #include "pc/utils/md5.h"
+ #include "pc/lua/smlua_hooks.h"
++#ifdef TARGET_XSDK
++#include "pc/fs/fs.h"
++#include "pc/xsdk/xsdk_platform.h"
++#endif
+ #include "pc/loading.h"
+ 
+ #define MOD_CACHE_FILENAME "mod.cache"
+@@ -101,7 +105,11 @@ struct ModCacheEntry* mod_cache_get_from_hash(u8* dataHash) {
+     for (size_t i = 0; i < sModCacheLength;) {
+         struct ModCacheEntry* node = &sModCacheEntries[i];
+         if (!memcmp(node->dataHash, dataHash, 16)) {
++#ifdef TARGET_XSDK
++            if (node->path && fs_sys_file_exists(node->path)) { // x71: no re-hash while joining
++#else
+             if (mod_cache_is_valid(node)) {
++#endif
+                 return node;
+             } else {
+                 mod_cache_remove_node(node);
+@@ -142,11 +150,13 @@ void mod_cache_add_internal(u8* dataHash, u64 lastLoaded, char* inPath) {
+         free(path);
+         return;
+     }
++#ifndef TARGET_XSDK // XSDK-STARTUP2: a stat per entry on USB; entries for missing files are harmless
+     if (!fs_sys_file_exists(path)) {
+         LOG_ERROR("File does not exist: %s", path);
+         free(path);
+         return;
+     }
++#endif
+     normalize_path((char*)path);
+     u64 pathHash = mod_cache_fnv1a(path);
+ 
+@@ -220,7 +230,11 @@ void mod_cache_add(struct Mod* mod, struct ModFile* file, bool useFilePath) {
+     struct ModCacheEntry* entry = mod_cache_get_from_path(file->cachedPath, false);
+     if (useFilePath && entry) {
+         memcpy(file->dataHash, entry->dataHash, 16);
++#ifdef TARGET_XSDK
++        mod_cache_add_internal(file->dataHash, entry->lastLoaded, (char*)file->cachedPath); // x77: keeps the mtime
++#else
+         mod_cache_add_internal(file->dataHash, 0, (char*)file->cachedPath);
++#endif
+         return;
+     }
+ 
+@@ -229,6 +243,23 @@ void mod_cache_add(struct Mod* mod, struct ModFile* file, bool useFilePath) {
+     mod_cache_add_internal(file->dataHash, 0, (char*)file->cachedPath);
+ }
+ 
++#ifdef TARGET_XSDK
++void xsdk_mod_cache_refresh(struct ModFile* file) {
++    static u32 sRehashed = 0, sChecked = 0;
++    if (file == NULL || file->cachedPath == NULL) { return; }
++    u64 mtime = fs_sys_get_modified_time(file->cachedPath);
++    struct ModCacheEntry* entry = mod_cache_get_from_path(file->cachedPath, false);
++    sChecked++;
++    if (entry && mtime != 0 && entry->lastLoaded == mtime && !memcmp(entry->dataHash, file->dataHash, 16)) { return; }
++    mod_cache_md5(file->cachedPath, file->dataHash);
++    mod_cache_add_internal(file->dataHash, mtime, (char*)file->cachedPath);
++    if (sRehashed++ < 5 || (sRehashed % 500) == 0) {
++        xsdk_checkpoint("mod cache: re-hashed %u of %u files checked (last %s, mtime %llu)", (unsigned)sRehashed,
++                        (unsigned)sChecked, file->relativePath, (unsigned long long)mtime);
++    }
++}
++#endif
++
+ void mod_cache_update(struct Mod* mod, struct ModFile* file) {
+     // sanity check
+     if (mod == NULL || file == NULL) {
+diff --git a/src/pc/mods/mod_cache.h b/src/pc/mods/mod_cache.h
+index 4993fe447..391d34e23 100644
+--- a/src/pc/mods/mod_cache.h
++++ b/src/pc/mods/mod_cache.h
+@@ -16,6 +16,9 @@ struct ModCacheEntry* mod_cache_get_from_hash(u8* dataHash);
+ struct ModCacheEntry* mod_cache_get_from_path(const char* path, bool validate);
+ void mod_cache_add(struct Mod* mod, struct ModFile* modFile, bool useFilePath);
+ void mod_cache_update(struct Mod* mod, struct ModFile* file);
++#ifdef TARGET_XSDK
++void xsdk_mod_cache_refresh(struct ModFile* file); // x77: re-hash when the file's modified time changed
++#endif
+ void mod_cache_load(void);
+ void mod_cache_save(void);
+ 
+diff --git a/src/pc/mods/mods.c b/src/pc/mods/mods.c
+index 9af7ab2b3..6bd63dd68 100644
+--- a/src/pc/mods/mods.c
++++ b/src/pc/mods/mods.c
+@@ -1,5 +1,6 @@
+ #include <unistd.h>
+ #include "mods.h"
++#include "pc/xsdk/xsdk_platform.h"
+ #include "mods_utils.h"
+ #include "mod_cache.h"
+ #include "data/dynos.c.h"
+@@ -215,6 +216,7 @@ static void mods_load(struct Mods* mods, char* modsBasePath, UNUSED bool isUserM
+ 
+     // generate bins
+     dynos_generate_packs(modsBasePath);
++    XSDK_CHECKPOINT("mod scan: dynos packs generated in %s", modsBasePath); // XSDK-STARTUP
+ 
+     // sanity check
+     if (modsBasePath == NULL) {
+@@ -256,9 +258,17 @@ static void mods_load(struct Mods* mods, char* modsBasePath, UNUSED bool isUserM
+         LOADING_SCREEN_MUTEX(snprintf(gCurrLoadingSegment.str, 256, "Loading Mod:\n\\#808080\\%s/%s", modsBasePath, dir->d_name));
+ 
+         // load the mod
++#ifdef TARGET_XSDK
++        const unsigned xsdkModStart = xsdk_ms();
++#endif
+         if (!mod_load(mods, modsBasePath, dir->d_name)) {
+             break;
+         }
++#ifdef TARGET_XSDK
++        if (xsdk_ms() - xsdkModStart >= 200) {
++            XSDK_CHECKPOINT("mod scan: %s took %u ms", dir->d_name, xsdk_ms() - xsdkModStart);
++        }
++#endif
+ 
+         LOADING_SCREEN_MUTEX(gCurrLoadingSegment.percentage = (f32) i / count);
+     }
+@@ -320,6 +330,7 @@ void mods_init(void) {
+ 
+     // load mod cache
+     mod_cache_load();
++    XSDK_CHECKPOINT("mod scan: mod cache loaded");
+     mods_refresh_local();
+ }
+ 
+diff --git a/src/pc/network/network.c b/src/pc/network/network.c
+index 320f5d62c..15cd64e8b 100644
+--- a/src/pc/network/network.c
++++ b/src/pc/network/network.c
+@@ -2,6 +2,7 @@
+ #include "coopnet/coopnet.h"
+ #include <stdio.h>
+ #include "network.h"
++#include "pc/xsdk/xsdk_platform.h"
+ #include "object_fields.h"
+ #include "game/level_update.h"
+ #include "object_constants.h"
+@@ -161,7 +162,9 @@ bool network_init(enum NetworkType inNetworkType, bool reconnecting) {
+         gCurrSaveFileNum = configHostSaveSlot;
+ 
+         mods_activate(&gLocalMods);
++        XSDK_CHECKPOINT("network init: mods activated"); // XSDK-STARTUP
+         smlua_init();
++        XSDK_CHECKPOINT("network init: lua ready");
+ 
+         dynos_behavior_hook_all_custom_behaviors();
+ 
+@@ -309,7 +312,11 @@ void network_send_to(u8 localIndex, struct Packet* p) {
+ 
+     // save inside packet buffer
+     u32 hash = packet_hash(p);
++#ifdef TARGET_XSDK
++    for (int b = 0; b < 4; b++) { p->buffer[p->dataLength + b] = (u8)(hash >> (8 * b)); } // little-endian wire
++#else
+     memcpy(&p->buffer[p->dataLength], &hash, sizeof(u32));
++#endif
+ 
+     // redirect to server if required
+     if (localIndex != 0 && gNetworkType != NT_SERVER && gNetworkSystem->requireServerBroadcast && gNetworkPlayerServer != NULL) {
+diff --git a/src/pc/network/packets/packet.h b/src/pc/network/packets/packet.h
+index 5ab859760..dd0d532a3 100644
+--- a/src/pc/network/packets/packet.h
++++ b/src/pc/network/packets/packet.h
+@@ -167,6 +167,9 @@ void packet_set_destination(struct Packet* packet, u8 destGlobalId);
+ void packet_write(struct Packet* packet, void* data, u16 length);
+ u8 packet_initial_read(struct Packet* packet);
+ void packet_read(struct Packet* packet, void* data, u16 length);
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_packet_le.h" // little-endian wire on the 360
++#endif
+ u32 packet_hash(struct Packet* packet);
+ bool packet_check_hash(struct Packet* packet);
+ void packet_ordered_begin(void);
+diff --git a/src/pc/network/packets/packet_join.c b/src/pc/network/packets/packet_join.c
+index 0f1602352..82702215e 100644
+--- a/src/pc/network/packets/packet_join.c
++++ b/src/pc/network/packets/packet_join.c
+@@ -126,7 +126,14 @@ void network_send_join(struct Packet* joinRequestPacket) {
+     packet_write(&p, &gServerSettings.maxPlayers, sizeof(u8));
+     packet_write(&p, &gServerSettings.pauseAnywhere, sizeof(u8));
+     packet_write(&p, &gServerSettings.pvpType, sizeof(u8));
++#ifdef TARGET_XSDK
++    u8 eepromLe[512];
++    memcpy(eepromLe, eeprom, 512);
++    xsdk_eeprom_le(eepromLe);
++    packet_write(&p, eepromLe, sizeof(u8) * 512);
++#else
+     packet_write(&p, eeprom, sizeof(u8) * 512);
++#endif
+ 
+     network_send_to(globalIndex, &p);
+     LOG_INFO("sending join packet");
+@@ -180,6 +187,9 @@ void network_receive_join(struct Packet* p) {
+     packet_read(p, &gServerSettings.pauseAnywhere, sizeof(u8));
+     packet_read(p, &gServerSettings.pvpType, sizeof(u8));
+     packet_read(p, eeprom, sizeof(u8) * 512);
++#ifdef TARGET_XSDK
++    xsdk_eeprom_le(eeprom);
++#endif
+ 
+     network_player_connected(NPT_SERVER, 0, 0, &DEFAULT_MARIO_PALETTE, "Player", "0");
+     network_player_connected(NPT_LOCAL, myGlobalIndex, configPlayerModel, &configPlayerPalette, configPlayerName, get_local_discord_id());
+diff --git a/src/pc/network/packets/packet_lua_custom.c b/src/pc/network/packets/packet_lua_custom.c
+index c40de89c4..33d38df4d 100644
+--- a/src/pc/network/packets/packet_lua_custom.c
++++ b/src/pc/network/packets/packet_lua_custom.c
+@@ -4,6 +4,30 @@
+ #include "pc/lua/smlua.h"
+ #include "pc/lua/smlua_utils.h"
+ #include "pc/debuglog.h"
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_platform.h"
++static void xsdk_lnt_text(char* out, size_t n, const struct LSTNetworkType* l) {
++    switch (l->type) {
++        case LST_NETWORK_TYPE_INTEGER: snprintf(out, n, "%lld", l->value.integer); break;
++        case LST_NETWORK_TYPE_NUMBER:  snprintf(out, n, "%gf", l->value.number); break;
++        case LST_NETWORK_TYPE_BOOLEAN: snprintf(out, n, "%s", l->value.boolean ? "true" : "false"); break;
++        case LST_NETWORK_TYPE_STRING:  snprintf(out, n, "'%s'", l->value.string ? l->value.string : ""); break;
++        default: snprintf(out, n, "nil(%d)", (int)l->type); break;
++    }
++}
++static void xsdk_lnt_add(char* buf, size_t n, const struct LSTNetworkType* k, const struct LSTNetworkType* v) {
++    char ks[96], vs[96]; size_t len = strlen(buf);
++    xsdk_lnt_text(ks, sizeof(ks), k); xsdk_lnt_text(vs, sizeof(vs), v);
++    if (len < n) snprintf(buf + len, n - len, " %s=%s", ks, vs);
++}
++static void xsdk_lnt_log(const char* dir, u16 modIndex, const char* text) {
++    static char last[2][1024]; static int count = 0;
++    int d = (dir[0] == 's');
++    if (count >= 80 || strcmp(last[d], text) == 0) return;
++    snprintf(last[d], sizeof(last[d]), "%s", text); count++;
++    xsdk_checkpoint("lua custom %s (mod %u):%s", dir, (unsigned)modIndex, text);
++}
++#endif
+ 
+ void network_send_lua_custom(bool broadcast) {
+     lua_State* L = gLuaState;
+@@ -57,6 +81,9 @@ void network_send_lua_custom(bool broadcast) {
+         return;
+     }
+ 
++#ifdef TARGET_XSDK
++    char xsdkText[1024] = { 0 };
++#endif
+     // iterate table
+     s32 iterateIndex = lua_gettop(L);
+     lua_pushnil(L);  // first key
+@@ -80,12 +107,18 @@ void network_send_lua_custom(bool broadcast) {
+         if (!packet_write_lnt(&p, &lntValue)) {
+             return;
+         }
++#ifdef TARGET_XSDK
++        xsdk_lnt_add(xsdkText, sizeof(xsdkText), &lntKey, &lntValue);
++#endif
+ 
+         // increment key count
+         *keyCount = *keyCount + 1;
+         lua_pop(L, 1); // pop value
+     }
+     lua_pop(L, 1); // pop key
++#ifdef TARGET_XSDK
++    xsdk_lnt_log("sent", modIndex, xsdkText);
++#endif
+ 
+     // send packet
+     if (broadcast) {
+@@ -109,6 +142,9 @@ void network_receive_lua_custom(struct Packet* p) {
+ 
+     lua_newtable(L);
+     s32 tableIndex = lua_gettop(L);
++#ifdef TARGET_XSDK
++    char xsdkText[1024] = { 0 };
++#endif
+     for(u16 i = 0; i < keyCount; i++) {
+         struct LSTNetworkType lntKey = { 0 };
+         if (!packet_read_lnt(p, &lntKey)) {
+@@ -123,9 +159,15 @@ void network_receive_lua_custom(struct Packet* p) {
+             return;
+         }
+         smlua_push_lnt(&lntValue);
++#ifdef TARGET_XSDK
++        xsdk_lnt_add(xsdkText, sizeof(xsdkText), &lntKey, &lntValue);
++#endif
+ 
+         lua_settable(L, -3);
+     }
++#ifdef TARGET_XSDK
++    xsdk_lnt_log("received", modIndex, xsdkText);
++#endif
+ 
+     smlua_call_event_hooks(HOOK_ON_PACKET_RECEIVE, modIndex, tableIndex);
+     lua_pop(L, 1); // pop table
+diff --git a/src/pc/network/packets/packet_mod_list.c b/src/pc/network/packets/packet_mod_list.c
+index 2a4a7baf8..61c3afaa7 100644
+--- a/src/pc/network/packets/packet_mod_list.c
++++ b/src/pc/network/packets/packet_mod_list.c
+@@ -1,11 +1,17 @@
+ #include <stdio.h>
++#include <string.h>
+ #include "../network.h"
+ #include "pc/mods/mods.h"
+ #include "pc/mods/mods_utils.h"
+ #include "pc/djui/djui.h"
+ #include "pc/djui/djui_panel_join_message.h"
+ #include "pc/debuglog.h"
++#include "pc/utils/misc.h"
+ #include "pc/mods/mod_cache.h"
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_platform.h"
++#include <xsdk/log.h>
++#endif
+ 
+ void network_send_mod_list_request(void) {
+     SOFT_ASSERT(gNetworkType == NT_CLIENT);
+@@ -28,13 +34,40 @@ void network_send_mod_list_request(void) {
+     gAllowOrderedPacketClear = 0;
+ }
+ 
+-void network_receive_mod_list_request(UNUSED struct Packet* p) {
++void network_receive_mod_list_request(struct Packet* p) {
+     if (gNetworkType != NT_SERVER) {
+         LOG_ERROR("Network type should be server!");
+         return;
+     }
+     LOG_INFO("received mod list request");
+ 
++#ifdef TARGET_XSDK
++    // 360 port: answer the same sender at most once every 10 s. A joiner repeats its request only when our answer or
++    // acknowledgement was lost; answering again at once queued the whole mod list again each time (thousands of
++    // ~3 KB reliable packets) and filled the 360's memory. Addresses are the port's struct sockaddr_in (16 bytes).
++    if (p->addr != NULL && gNetworkSystem != NULL) {
++        static u8 sAsked[8][16];
++        static f64 sAskedTime[8];
++        static u8 sAskedCount = 0;
++        f64 now = clock_elapsed_f64();
++        for (u8 i = 0; i < sAskedCount; i++) {
++            if (gNetworkSystem->match_addr(p->addr, sAsked[i])) {
++                if (now - sAskedTime[i] < 10.0) {
++                    xsdk_log_write("net: repeated mod list request within 10 s: not answered again");
++                    return;
++                }
++                sAskedTime[i] = now;
++                goto answer;
++            }
++        }
++        {
++            u8 slot = sAskedCount < 8 ? sAskedCount++ : (u8)(now) % 8;
++            memcpy(sAsked[slot], p->addr, 16);
++            sAskedTime[slot] = now;
++        }
++    }
++answer:
++#endif
+     network_send_mod_list();
+ }
+ 
+@@ -99,7 +132,14 @@ void network_send_mod_list(void) {
+             packet_write(&p, &i, sizeof(u16));
+             packet_write(&p, &j, sizeof(u16));
+             packet_write(&p, &relativePathLength, sizeof(u16));
++#ifdef TARGET_XSDK
++            char xsdkWinPath[SYS_MAX_PATH] = { 0 }; // x75: as a Windows host sends it
++            snprintf(xsdkWinPath, sizeof(xsdkWinPath), "%s", file->relativePath);
++            for (char* c = xsdkWinPath; *c; c++) { if (*c == '/') { *c = (char)92; } } // 92: backslash
++            packet_write(&p, xsdkWinPath, sizeof(u8) * relativePathLength);
++#else
+             packet_write(&p, file->relativePath, sizeof(u8) * relativePathLength);
++#endif
+             packet_write(&p, &fileSize, sizeof(u64));
+             packet_write(&p, &file->dataHash[0], sizeof(u8) * 16);
+             network_send_to(0, &p);
+@@ -300,6 +340,9 @@ void network_receive_mod_list_file(struct Packet* p) {
+     packet_read(p, file->relativePath, relativePathLength * sizeof(u8));
+     packet_read(p, &file->size, sizeof(u64));
+     packet_read(p, &file->dataHash, sizeof(u8) * 16);
++#ifdef TARGET_XSDK
++    normalize_path(file->relativePath); // x72: "\" from a Windows host
++#endif
+     file->fp = NULL;
+     LOG_INFO("      '%s': %llu", file->relativePath, (u64)file->size);
+ 
+@@ -312,6 +355,17 @@ void network_receive_mod_list_file(struct Packet* p) {
+         file->cachedPath = strdup(cache->path);
+         normalize_path(file->cachedPath);
+     }
++#ifdef TARGET_XSDK
++    else {
++        static int sMissLogged;
++        static u64 sMissBytes;
++        sMissBytes += file->size;
++        if (sMissLogged++ < 60) {
++            xsdk_checkpoint("mod list: not in the cache, to download: %s/%s (%u bytes; %u MB so far)", mod->relativePath,
++                            file->relativePath, (unsigned)file->size, (unsigned)(sMissBytes >> 20));
++        }
++    }
++#endif
+ }
+ 
+ void network_receive_mod_list_done(struct Packet* p) {
+diff --git a/src/pc/network/packets/packet_object.c b/src/pc/network/packets/packet_object.c
+index 7cdb6c460..cb51c4cd4 100644
+--- a/src/pc/network/packets/packet_object.c
++++ b/src/pc/network/packets/packet_object.c
+@@ -220,7 +220,11 @@ static void packet_write_object_extra_fields(struct Packet* p, struct Object* o)
+     // write the extra field
+     for (u8 i = 0; i < so->extraFieldCount; i++) {
+         SOFT_ASSERT(so->extraFields[i] != NULL);
++#ifdef TARGET_XSDK // one value of 1, 2 or 4 bytes
++        xsdk_packet_write(p, so->extraFields[i], so->extraFieldsSize[i] / 8, so->extraFieldsSize[i] / 8);
++#else
+         packet_write(p, so->extraFields[i], so->extraFieldsSize[i] / 8);
++#endif
+     }
+ }
+ 
+@@ -240,7 +244,11 @@ static void packet_read_object_extra_fields(struct Packet* p, struct Object* o)
+     // read the extra fields
+     for (u8 i = 0; i < extraFieldsCount; i++) {
+         SOFT_ASSERT(so->extraFields[i] != NULL);
++#ifdef TARGET_XSDK // one value of 1, 2 or 4 bytes
++        xsdk_packet_read(p, so->extraFields[i], so->extraFieldsSize[i] / 8, so->extraFieldsSize[i] / 8);
++#else
+         packet_read(p, so->extraFields[i], so->extraFieldsSize[i] / 8);
++#endif
+     }
+ }
+ 
+diff --git a/src/pc/network/packets/packet_player.c b/src/pc/network/packets/packet_player.c
+index 793def2db..cf2e5f93c 100644
+--- a/src/pc/network/packets/packet_player.c
++++ b/src/pc/network/packets/packet_player.c
+@@ -81,6 +81,37 @@ struct PacketPlayerData {
+ };
+ #pragma pack()
+ 
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_platform.h"
++// network byte order (src/xsdk_packet_le.h): every field of PacketPlayerData with its element size
++#define XF(f, e) { offsetof(struct PacketPlayerData, f), sizeof(((struct PacketPlayerData*)0)->f), e }
++static const struct XsdkLeField sPlayerDataLe[] = {
++    XF(rawData, 4), XF(cRawStickX, 2), XF(cRawStickY, 2), XF(cStickX, 4), XF(cStickY, 4), XF(cStickMag, 4),
++    XF(cButtonDown, 2), XF(cButtonPressed, 2), XF(cButtonReleased, 2), XF(cExtStickX, 2), XF(cExtStickY, 2),
++    XF(nodeFlags, 2), XF(input, 2), XF(flags, 4), XF(particleFlags, 4), XF(action, 4), XF(prevAction, 4),
++    XF(actionState, 2), XF(actionTimer, 2), XF(actionArg, 4), XF(intendedMag, 4), XF(intendedYaw, 2),
++    XF(invincTimer, 2), XF(framesSinceA, 1), XF(framesSinceB, 1), XF(wallKickTimer, 1), XF(doubleJumpTimer, 1),
++    XF(faceAngle, 2), XF(angleVel, 2), XF(slideYaw, 2), XF(twirlYaw, 2), XF(pos, 4), XF(vel, 4),
++    XF(forwardVel, 4), XF(slideVelX, 4), XF(slideVelZ, 4), XF(health, 2), XF(squishTimer, 1), XF(peakHeight, 4),
++    XF(currentRoom, 2), XF(headRotation, 2), XF(customFlags, 1), XF(heldSyncID, 4), XF(heldBySyncID, 4),
++    XF(riddenSyncID, 4), XF(interactSyncID, 4), XF(usedSyncID, 4), XF(platformSyncID, 4),
++    XF(levelSyncValid, 1), XF(areaSyncValid, 1), XF(knockbackTimer, 1), XF(dialogId, 4),
++};
++#undef XF
++#define XSDK_PLAYER_DATA_LE(d) xsdk_le_swap_fields((d), sPlayerDataLe, sizeof(sPlayerDataLe) / sizeof(sPlayerDataLe[0]), \
++                                                   sizeof(struct PacketPlayerData), "player data")
++// for the self-check (src/xsdk_packet_le_test.c): the table's coverage and one field's bytes
++void xsdk_player_data_le_selftest(void) {
++    struct PacketPlayerData d = { 0 };
++    d.action = 0x01020304;
++    XSDK_PLAYER_DATA_LE(&d);
++    const u8* b = (const u8*)&d + offsetof(struct PacketPlayerData, action);
++    if (b[0] != 0x04 || b[1] != 0x03 || b[2] != 0x02 || b[3] != 0x01) {
++        xsdk_checkpoint("net byte order check: player data action bytes %02X %02X %02X %02X", b[0], b[1], b[2], b[3]);
++    }
++}
++#endif
++
+ static void read_packet_data(struct PacketPlayerData* data, struct MarioState* m) {
+     u32 heldSyncID     = (m->heldObj != NULL)            ? m->heldObj->oSyncID            : 0;
+     u32 heldBySyncID   = (m->heldByObj != NULL)          ? m->heldByObj->oSyncID          : 0;
+@@ -108,6 +139,11 @@ static void read_packet_data(struct PacketPlayerData* data, struct MarioState* m
+     data->input           = m->input;
+     data->flags           = m->flags;
+     data->particleFlags   = m->particleFlags;
++#ifdef TARGET_XSDK
++    { static u32 last; if (m->action != last && (m->action & ACT_FLAG_CUSTOM_ACTION)) {
++        static int n; if (n++ < 30) { xsdk_checkpoint("net: sending own custom action %08X", (unsigned)m->action); } }
++      last = m->action; }
++#endif
+     data->action          = m->action;
+     data->prevAction      = m->prevAction;
+     data->actionState     = m->actionState;
+@@ -173,6 +209,12 @@ static void write_packet_data(struct PacketPlayerData* data, struct MarioState*
+     m->input           = data->input;
+     m->flags           = data->flags;
+     m->particleFlags   = data->particleFlags;
++#ifdef TARGET_XSDK
++    if (m->action != data->action && (data->action & ACT_FLAG_CUSTOM_ACTION)) {
++        static int n; if (n++ < 30) { xsdk_checkpoint("net: player %u custom action %08X (was %08X)", (unsigned)m->playerIndex,
++            (unsigned)data->action, (unsigned)m->action); }
++    }
++#endif
+     m->action          = data->action;
+     m->prevAction      = data->prevAction;
+     m->actionState     = data->actionState;
+@@ -230,7 +272,12 @@ void network_send_player(u8 localIndex) {
+     struct Packet p = { 0 };
+     packet_init(&p, PACKET_PLAYER, false, PLMT_AREA);
+     packet_write(&p, &gNetworkPlayers[localIndex].globalIndex, sizeof(u8));
++#ifdef TARGET_XSDK
++    XSDK_PLAYER_DATA_LE(&data); // data is not used after this
++    packet_write(&p, (u8*)&data, sizeof(struct PacketPlayerData));
++#else
+     packet_write(&p, &data, sizeof(struct PacketPlayerData));
++#endif
+     network_send(&p);
+ }
+ 
+@@ -246,7 +293,13 @@ void network_receive_player(struct Packet* p) {
+     struct MarioState* m = &gMarioStates[np->localIndex];
+     if (m == NULL || m->marioObj == NULL) { return; }
+ 
+-    if (gNetworkType == NT_SERVER && *((u32*)(p->buffer + p->cursor + offsetof(struct PacketPlayerData, action))) == ACT_DEBUG_FREE_MOVE) {
++    if (gNetworkType == NT_SERVER && 
++#ifdef TARGET_XSDK
++        xsdk_le_load32(p->buffer + p->cursor + offsetof(struct PacketPlayerData, action))
++#else
++        *((u32*)(p->buffer + p->cursor + offsetof(struct PacketPlayerData, action)))
++#endif
++        == ACT_DEBUG_FREE_MOVE) {
+ #ifdef DEVELOPMENT
+         if (m->action != ACT_DEBUG_FREE_MOVE) {
+             construct_player_popup(np, DLANG(NOTIF, DEBUG_FLY), NULL);
+@@ -274,7 +327,12 @@ void network_receive_player(struct Packet* p) {
+ 
+     // load mario information from packet
+     struct PacketPlayerData data = { 0 };
++#ifdef TARGET_XSDK
++    packet_read(p, (u8*)&data, sizeof(struct PacketPlayerData));
++    XSDK_PLAYER_DATA_LE(&data);
++#else
+     packet_read(p, &data, sizeof(struct PacketPlayerData));
++#endif
+ 
+     // check to see if we should just drop this packet
+     if (oldData.action == ACT_JUMBO_STAR_CUTSCENE && data.action == ACT_JUMBO_STAR_CUTSCENE) {
+diff --git a/src/pc/network/packets/packet_read_write.c b/src/pc/network/packets/packet_read_write.c
+index 80e847473..87f393c5a 100644
+--- a/src/pc/network/packets/packet_read_write.c
++++ b/src/pc/network/packets/packet_read_write.c
+@@ -110,7 +110,12 @@ void packet_duplicate(struct Packet* srcPacket, struct Packet* dstPacket) {
+     } else {
+         dstPacket->seqId = 0;
+     }
++#ifdef TARGET_XSDK
++    dstPacket->buffer[1] = dstPacket->seqId & 0xFF; // little-endian wire
++    dstPacket->buffer[2] = dstPacket->seqId >> 8;
++#else
+     memcpy(&dstPacket->buffer[1], &dstPacket->seqId, 2);
++#endif
+ 
+     dstPacket->dataLength = srcPacket->dataLength;
+     dstPacket->cursor = dstPacket->dataLength;
+@@ -129,7 +134,7 @@ void packet_set_destination(struct Packet* packet, u8 destGlobalId) {
+     packet->buffer[PACKET_DESTINATION_BUFFER_OFFSET] = destGlobalId;
+ }
+ 
+-void packet_write(struct Packet* packet, void* data, u16 length) {
++void (packet_write)(struct Packet* packet, void* data, u16 length) { // brackets: not the xsdk byte-order macro
+     if (data == NULL) { packet->error = true; return; }
+ #ifdef DEBUG
+     assert(packet->dataLength + length <= PACKET_LENGTH);
+@@ -182,7 +187,7 @@ u8 packet_initial_read(struct Packet* packet) {
+     return TRUE;
+ }
+ 
+-void packet_read(struct Packet* packet, void* data, u16 length) {
++void (packet_read)(struct Packet* packet, void* data, u16 length) { // brackets: not the xsdk byte-order macro
+     u16 cursor = packet->cursor;
+     if (data == NULL) { packet->error = true; return; }
+     if (cursor + length >= PACKET_LENGTH) { packet->error = true; return; }
+@@ -204,7 +209,12 @@ u32 packet_hash(struct Packet* packet) {
+ bool packet_check_hash(struct Packet* packet) {
+     u32 localHash = packet_hash(packet);
+     u32 packetHash = 0;
++#ifdef TARGET_XSDK
++    const u8* h = &packet->buffer[packet->dataLength]; // little-endian wire
++    packetHash = (u32)h[0] | ((u32)h[1] << 8) | ((u32)h[2] << 16) | ((u32)h[3] << 24);
++#else
+     memcpy(&packetHash, &packet->buffer[packet->dataLength], sizeof(u32));
++#endif
+     return localHash == packetHash;
+ }
+ 
+@@ -226,6 +236,11 @@ void packet_set_ordered_data(struct Packet* packet) {
+     if (packet->orderedGroupId == 0) { return; }
+     if (packet->orderedSeqId != 0) { return; }
+     packet->orderedSeqId = sCurrentOrderedSeqId++;
++#ifdef TARGET_XSDK
++    packet->buffer[PACKET_ORDERED_SEQ_ID_OFFSET] = packet->orderedSeqId & 0xFF; // little-endian wire
++    packet->buffer[PACKET_ORDERED_SEQ_ID_OFFSET + 1] = packet->orderedSeqId >> 8;
++#else
+     u16* seqId = (u16*)&packet->buffer[PACKET_ORDERED_SEQ_ID_OFFSET];
+     *seqId = packet->orderedSeqId;
++#endif
+ }
+\ No newline at end of file
+diff --git a/src/pc/network/packets/packet_reliable.c b/src/pc/network/packets/packet_reliable.c
+index a1176a311..b2db78a0a 100644
+--- a/src/pc/network/packets/packet_reliable.c
++++ b/src/pc/network/packets/packet_reliable.c
+@@ -64,7 +64,11 @@ void network_forget_all_reliable_from(u8 localIndex) {
+ void network_send_ack(struct Packet* p) {
+     // grab seq num
+     u16 seqId = 0;
++#ifdef TARGET_XSDK
++    seqId = (u16)(p->buffer[1] | (p->buffer[2] << 8)); // little-endian wire
++#else
+     memcpy(&seqId, &p->buffer[1], 2);
++#endif
+     p->seqId = seqId;
+     p->reliable = (seqId != 0);
+     if (seqId == 0) { return; }
+diff --git a/src/pc/network/packets/packet_spawn_objects.c b/src/pc/network/packets/packet_spawn_objects.c
+index f18280f0a..d8ec9f16c 100644
+--- a/src/pc/network/packets/packet_spawn_objects.c
++++ b/src/pc/network/packets/packet_spawn_objects.c
+@@ -144,7 +144,7 @@ void network_receive_spawn_objects(struct Packet* p) {
+         packet_read(p, &data.model, sizeof(u32));
+         packet_read(p, &data.behaviorId, sizeof(u32));
+         packet_read(p, &data.activeFlags, sizeof(s16));
+-        packet_read(p, &data.rawData, sizeof(u32) * OBJECT_NUM_FIELDS);
++        packet_read(p, (u32*)&data.rawData, sizeof(u32) * OBJECT_NUM_FIELDS);
+         packet_read(p, &scale[0], sizeof(f32));
+         packet_read(p, &scale[1], sizeof(f32));
+         packet_read(p, &scale[2], sizeof(f32));
+diff --git a/src/pc/pc_main.c b/src/pc/pc_main.c
+index 91f689b6d..d6244a698 100644
+--- a/src/pc/pc_main.c
++++ b/src/pc/pc_main.c
+@@ -27,6 +27,12 @@
+ #include "cliopts.h"
+ #include "configfile.h"
+ #include "thread.h"
++#include "xsdk/xsdk_platform.h"
++#include "xsdk/xsdk_prof.h"
++#ifdef TARGET_XSDK
++#include "xsdk/xsdk_audio.h"
++#endif
++#include "game/area.h"
+ #include "controller/controller_api.h"
+ #include "controller/controller_keyboard.h"
+ #include "controller/controller_mouse.h"
+@@ -317,7 +323,13 @@ inline static void buffer_audio(void) {
+         for (u16 i=0; i < ARRAY_COUNT(sAudioBuffer); i++) {
+             sAudioBuffer[i] *= gMasterVolume;
+         }
++#ifdef TARGET_XSDK
++        xsdk_prof_begin(XP_AUDIO_PLAY); // XSDK-SPEED2
++#endif
+         audio_api->play((u8 *)sAudioBuffer, 2 * numAudioSamples * 4);
++#ifdef TARGET_XSDK
++        xsdk_prof_end(XP_AUDIO_PLAY);
++#endif
+     }
+ }
+ 
+@@ -348,21 +360,43 @@ void *audio_thread(UNUSED void *arg) {
+     return NULL;
+ }
+ 
++#ifdef TARGET_XSDK
++// frame counter for the log: the first 3 frames step by step, then one line every 10 s
++static unsigned int sXsdkFrames = 0, sXsdkLastReport = 0;
++#define XSDK_FRAME_STEP(what) do { if (sXsdkFrames <= 3) { XSDK_CHECKPOINT("frame %u: %s", sXsdkFrames, what); } } while (0)
++#else
++#define XSDK_FRAME_STEP(what) do { } while (0)
++#endif
++
+ void produce_one_frame(void) {
++#ifdef TARGET_XSDK
++    sXsdkFrames++;
++    if (sXsdkFrames > 3 && xsdk_ms() - sXsdkLastReport >= 10000) {
++        sXsdkLastReport = xsdk_ms();
++        XSDK_CHECKPOINT("frame %u (level %d, area %d)", sXsdkFrames, gCurrLevelNum, gCurrAreaIndex);
++        xsdk_audio_report();
++    }
++#endif
++    XSDK_FRAME_STEP("network");
+     CTX_EXTENT(CTX_NETWORK, network_update);
+ 
+     CTX_EXTENT(CTX_INTERP, patch_interpolations_before);
+ 
++    XSDK_FRAME_STEP("game loop");
+     CTX_EXTENT(CTX_GAME_LOOP, game_loop_one_iteration);
+ 
++    XSDK_FRAME_STEP("lua");
+     CTX_EXTENT(CTX_SMLUA, smlua_update);
+ 
+     // If we aren't threaded
+     if (gAudioThread.state == INVALID) {
++        XSDK_FRAME_STEP("audio");
+         CTX_EXTENT(CTX_AUDIO, buffer_audio);
+     }
+ 
++    XSDK_FRAME_STEP("render");
+     CTX_EXTENT(CTX_RENDER, produce_interpolation_frames_and_delay);
++    XSDK_FRAME_STEP("done");
+ }
+ 
+ // used for rendering 2D scenes fullscreen like the loading or crash screens
+@@ -442,10 +476,12 @@ void game_exit(void) {
+ void* main_game_init(UNUSED void* dummy) {
+     // load language
+     if (!djui_language_init(configLanguage)) { snprintf(configLanguage, MAX_CONFIG_STRING, "%s", ""); }
++    XSDK_CHECKPOINT("6 game init: language loaded");
+ 
+     LOADING_SCREEN_MUTEX(loading_screen_set_segment_text("Loading"));
+     dynos_gfx_init();
+     enable_queued_dynos_packs();
++    XSDK_CHECKPOINT("7 game init: dynos ready");
+     sync_objects_init_system();
+ 
+     if (gCLIOpts.network != NT_SERVER && !gCLIOpts.skipUpdateCheck) {
+@@ -454,10 +490,12 @@ void* main_game_init(UNUSED void* dummy) {
+ 
+     LOADING_SCREEN_MUTEX(loading_screen_set_segment_text("Loading ROM Assets"));
+     rom_assets_load();
++    XSDK_CHECKPOINT("8 game init: ROM assets loaded");
+     smlua_text_utils_init();
+ 
+     mods_init();
+     enable_queued_mods();
++    XSDK_CHECKPOINT("9 game init: mods ready");
+     LOADING_SCREEN_MUTEX(
+         gCurrLoadingSegment.percentage = 0;
+         loading_screen_set_segment_text("Starting Game");
+@@ -467,16 +505,23 @@ void* main_game_init(UNUSED void* dummy) {
+     sound_init();
+     network_player_init();
+     mumble_init();
++    XSDK_CHECKPOINT("10 game init: audio + sound + players ready");
+ 
+     gGameInited = true;
+     return NULL;
+ }
+ 
+ int main(int argc, char *argv[]) {
++#ifdef TARGET_XSDK
++    xsdk_platform_init();
++    XSDK_CHECKPOINT("1 main: platform ready");
++    // no command line on the console: options come from xsdk-args.txt beside the .xex, if any
++    argc = xsdk_args(&argv);
++#endif
+     // handle terminal arguments
+     if (!parse_cli_opts(argc, argv)) { return 0; }
+ 
+-#if defined(RAPI_DUMMY) || defined(WAPI_DUMMY)
++#if (defined(RAPI_DUMMY) || defined(WAPI_DUMMY)) && !defined(TARGET_XSDK) // the 360 has sound and a pad before it has a renderer
+     gCLIOpts.headless = true;
+ #endif
+ 
+@@ -501,6 +546,7 @@ int main(int argc, char *argv[]) {
+ #else
+     fs_init(gCLIOpts.savePath[0] ? gCLIOpts.savePath : sys_user_path());
+ #endif
++    XSDK_CHECKPOINT("2 main: file system ready");
+ 
+ #if !defined(RAPI_DUMMY) && !defined(WAPI_DUMMY)
+     if (gCLIOpts.headless) {
+@@ -510,8 +556,20 @@ int main(int argc, char *argv[]) {
+ #endif
+ 
+     configfile_load();
++#ifdef TARGET_XSDK
++    // x82: Setup.bat's "--join-address": the address the Join screen starts with (no auto-connect)
++    if (xsdk_join_address()[0] && gCLIOpts.network != NT_CLIENT) {
++        char addr[MAX_CONFIG_STRING];
++        snprintf(addr, sizeof(addr), "%s", xsdk_join_address());
++        char *colon = strchr(addr, ':');
++        configJoinPort = DEFAULT_PORT;
++        if (colon) { *colon = '\0'; int port = atoi(colon + 1); if (port >= 1 && port <= 65535) { configJoinPort = port; } }
++        snprintf(configJoinIp, MAX_CONFIG_STRING, "%s", addr);
++    }
++#endif
+ 
+     legacy_folder_handler();
++    XSDK_CHECKPOINT("3 main: config loaded");
+ 
+     // create the window almost straight away
+     if (!gGfxInited) {
+@@ -520,6 +578,7 @@ int main(int argc, char *argv[]) {
+             keyboard_on_text_input, keyboard_on_text_editing);
+         WAPI.set_scroll_callback(mouse_on_scroll);
+     }
++    XSDK_CHECKPOINT("4 main: graphics ready");
+ 
+     // render the rom setup screen
+     if (!main_rom_handler()) {
+@@ -533,6 +592,7 @@ int main(int argc, char *argv[]) {
+             return 0;
+         }
+     }
++    XSDK_CHECKPOINT("5 main: ROM found");
+ 
+     // start the thread for setting up the game
+ #ifdef LOADING_SCREEN_SUPPORTED
+@@ -552,11 +612,15 @@ int main(int argc, char *argv[]) {
+ 
+     // initialize sm64 data and controllers
+     thread5_game_loop(NULL);
++    XSDK_CHECKPOINT("11 main: game loop set up");
+ 
+     // initialize sound outside threads
+     if (gCLIOpts.headless) audio_api = &audio_null;
+ #if defined(AAPI_SDL1) || defined(AAPI_SDL2)
+     if (!audio_api && audio_sdl.init()) audio_api = &audio_sdl;
++#endif
++#ifdef TARGET_XSDK
++    if (!audio_api && audio_xsdk.init()) audio_api = &audio_xsdk;
+ #endif
+     if (!audio_api) audio_api = &audio_null;
+ 
+@@ -572,6 +636,7 @@ int main(int argc, char *argv[]) {
+     djui_unicode_init();
+     djui_init_late();
+     djui_console_message_dequeue();
++    XSDK_CHECKPOINT("12 main: menus ready");
+ 
+     show_update_popup();
+ 
+@@ -601,6 +666,7 @@ int main(int argc, char *argv[]) {
+     } else {
+         network_init(NT_NONE, false);
+     }
++    XSDK_CHECKPOINT("13 main: network set up, entering main loop");
+ 
+     // main loop
+     while (true) {
+diff --git a/src/pc/pc_main.h b/src/pc/pc_main.h
+index 384bcc8dc..eb2ff5b2a 100644
+--- a/src/pc/pc_main.h
++++ b/src/pc/pc_main.h
+@@ -13,6 +13,10 @@ extern "C" {
+ #include "gfx/gfx_dxgi.h"
+ #include "gfx/gfx_sdl.h"
+ #include "gfx/gfx_dummy.h"
++#ifdef TARGET_XSDK
++extern struct GfxRenderingAPI gfx_xsdk_api;
++extern struct GfxWindowManagerAPI gfx_xsdk_wapi;
++#endif
+ 
+ #if defined(WAPI_SDL1) || defined(WAPI_SDL2)
+ # define WAPI gfx_sdl
+@@ -20,6 +24,8 @@ extern "C" {
+ # define WAPI gfx_dxgi
+ #elif defined(WAPI_DUMMY)
+ # define WAPI gfx_dummy_wm_api
++#elif defined(WAPI_XSDK)
++# define WAPI gfx_xsdk_wapi
+ #else
+ # error No window API!
+ #endif
+@@ -34,6 +40,9 @@ extern "C" {
+ # else
+ #  define RAPI_NAME "OpenGL"
+ # endif
++#elif defined(RAPI_XSDK)
++# define RAPI gfx_xsdk_api
++# define RAPI_NAME "Xbox 360"
+ #elif defined(RAPI_DUMMY)
+ # define RAPI gfx_dummy_renderer_api
+ # define RAPI_NAME "Dummy"
+diff --git a/src/pc/platform.c b/src/pc/platform.c
+index 331a7c075..89078a11d 100644
+--- a/src/pc/platform.c
++++ b/src/pc/platform.c
+@@ -292,6 +292,33 @@ static void sys_fatal_impl(const char *msg) {
+     exit(1);
+ }
+ 
++#elif defined(TARGET_XSDK)
++
++// Xbox 360: settings/saves in a writable folder (hdd:/SM64CoopSaves...), game data beside the .xex
++#include "xsdk/xsdk_platform.h"
++
++const char *sys_user_path(void) {
++    return xsdk_save_dir();
++}
++
++const char *sys_resource_path(void) {
++    return xsdk_game_dir();
++}
++
++const char *sys_exe_path_dir(void) {
++    return xsdk_game_dir();
++}
++
++const char *sys_exe_path_file(void) {
++    static char path[SYS_MAX_PATH];
++    if ('\0' == path[0]) { snprintf(path, sizeof(path), "%s/default.xex", xsdk_game_dir()); }
++    return path;
++}
++
++static void sys_fatal_impl(const char *msg) {
++    xsdk_fatal(msg);
++}
++
+ #elif defined(HAVE_SDL2)
+ 
+ // we can just ask SDL for most of this shit if we have it
+diff --git a/src/pc/rom_assets.c b/src/pc/rom_assets.c
+index 0adde27ad..4987343be 100644
+--- a/src/pc/rom_assets.c
++++ b/src/pc/rom_assets.c
+@@ -18,6 +18,15 @@ struct RomAsset {
+     struct RomAsset* next;
+ };
+ 
++// ROM data is big-endian: swap on little-endian PCs, read as is on big-endian hosts (Xbox 360)
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define ROM_BE16(x) (x)
++#define ROM_BE32(x) (x)
++#else
++#define ROM_BE16(x) BSWAP16(x)
++#define ROM_BE32(x) BSWAP32(x)
++#endif
++
+ static FILE* sRomFile = NULL;
+ static struct RomAsset* sRomAssets = NULL;
+ 
+@@ -30,7 +39,7 @@ static s16 READ16(struct RomAsset* asset) {
+     s64 index = (asset->segmentedAddress + asset->cursor);
+     if (index < 0 || index >= sCurrentSegmentSize) { return 0; }
+     u8* ptr = &sCurrentSegmentMemory[index];
+-    s16 value = BSWAP16(*((s16*)ptr));
++    s16 value = ROM_BE16(*((s16*)ptr));
+     asset->cursor += sizeof(s16);
+     return value;
+ }
+@@ -203,18 +212,18 @@ void rom_assets_queue(void* ptr, enum RomAssetType assetType, u32 physicalAddres
+ }
+ 
+ u8* rom_assets_decompress(u32* data, u32* decompressedSize) {
+-    if (BSWAP32(data[0]) != 0x4d494f30) {
++    if (ROM_BE32(data[0]) != 0x4d494f30) {
+         return NULL;
+     }
+ 
+     // ripped from tools/gen_asset_list.cpp
+     uint32_t* src = data;
+-    uint32_t size = BSWAP32(src[1]);
++    uint32_t size = ROM_BE32(src[1]);
+     u8* output = calloc(size, 1);
+     char *dest = (char *)output;
+     char *destEnd = (size + dest);
+-    uint16_t *cmpOffset = (uint16_t *)((char *)src + BSWAP32(src[2]));
+-    char *rawOffset = ((char *)src + BSWAP32(src[3]));
++    uint16_t *cmpOffset = (uint16_t *)((char *)src + ROM_BE32(src[2]));
++    char *rawOffset = ((char *)src + ROM_BE32(src[3]));
+     int counter = 0;
+     uint32_t controlBits;
+ 
+@@ -223,7 +232,7 @@ u8* rom_assets_decompress(u32* data, u32* decompressedSize) {
+     while (dest != destEnd) {
+         if (counter == 0) {
+             controlBits = *src++;
+-            controlBits = BSWAP32(controlBits);
++            controlBits = ROM_BE32(controlBits);
+             counter = 32;
+         }
+ 
+@@ -232,7 +241,7 @@ u8* rom_assets_decompress(u32* data, u32* decompressedSize) {
+         }
+         else {
+             uint16_t dcmpParam = *cmpOffset++;
+-            dcmpParam = BSWAP16(dcmpParam);
++            dcmpParam = ROM_BE16(dcmpParam);
+             int dcmpCount = (dcmpParam >> 12) + 3;
+             char* dcmpPtr = dest - (dcmpParam & 0x0FFF);
+ 
+diff --git a/src/pc/update_checker.c b/src/pc/update_checker.c
+index 77d21abb5..542a06c46 100644
+--- a/src/pc/update_checker.c
++++ b/src/pc/update_checker.c
+@@ -1,4 +1,11 @@
+ #include <stdio.h>
++#ifdef TARGET_XSDK
++// Xbox 360: no update check (no curl, and the 360 build is updated by hand)
++#include "update_checker.h"
++bool gUpdateMessage = false;
++void show_update_popup(void) { }
++void check_for_updates(void) { }
++#else
+ #if defined(_WIN32) || defined(_WIN64)
+ #include <windows.h>
+ #include <wininet.h>
+@@ -158,3 +165,4 @@ void check_for_updates(void) {
+         gUpdateMessage = true;
+     }
+ }
++#endif // TARGET_XSDK
+diff --git a/src/pc/utils/miniaudio.h b/src/pc/utils/miniaudio.h
+index a928c29fd..d7abd22b6 100644
+--- a/src/pc/utils/miniaudio.h
++++ b/src/pc/utils/miniaudio.h
+@@ -14791,8 +14791,30 @@ typedef int ma_atomic_memory_order;
+     #define ma_atomic_load_explicit_64(dst, order)                  __atomic_load_n(dst, order)
+     #define ma_atomic_exchange_explicit_8( dst, src, order)         __atomic_exchange_n(dst, src, order)
+     #define ma_atomic_exchange_explicit_16(dst, src, order)         __atomic_exchange_n(dst, src, order)
++    #if defined(TARGET_XSDK)
++    /* xsdk: Xenia drops an lwarx whose register is overwritten before the stwcx. (GCC's exchange with an
++       unused result), and the stwcx. then never succeeds; keep the loaded value in its own register.
++       Full barrier on both sides (seq_cst for every order). See scripts/patch-ma-xenia-xchg.py. */
++    static __inline__ unsigned int ma_xsdk_xchg32(volatile unsigned int* p, unsigned int v)
++    {
++        unsigned int old;
++        __asm__ __volatile__("sync\n1:\tlwarx %0,0,%2\n\tstwcx. %3,0,%2\n\tbne- 1b\n\tisync"
++                             : "=&r"(old), "+m"(*p) : "r"(p), "r"(v) : "cr0", "memory");
++        return old;
++    }
++    static __inline__ unsigned long long ma_xsdk_xchg64(volatile unsigned long long* p, unsigned long long v)
++    {
++        unsigned long long old;
++        __asm__ __volatile__("sync\n1:\tldarx %0,0,%2\n\tstdcx. %3,0,%2\n\tbne- 1b\n\tisync"
++                             : "=&r"(old), "+m"(*p) : "r"(p), "r"(v) : "cr0", "memory");
++        return old;
++    }
++    #define ma_atomic_exchange_explicit_32(dst, src, order)         ma_xsdk_xchg32((volatile unsigned int*)(dst), (unsigned int)(src))
++    #define ma_atomic_exchange_explicit_64(dst, src, order)         ma_xsdk_xchg64((volatile unsigned long long*)(dst), (unsigned long long)(src))
++    #else
+     #define ma_atomic_exchange_explicit_32(dst, src, order)         __atomic_exchange_n(dst, src, order)
+     #define ma_atomic_exchange_explicit_64(dst, src, order)         __atomic_exchange_n(dst, src, order)
++    #endif
+     #define ma_atomic_compare_exchange_strong_explicit_8( dst, expected, desired, successOrder, failureOrder)   __atomic_compare_exchange_n(dst, expected, desired, 0, successOrder, failureOrder)
+     #define ma_atomic_compare_exchange_strong_explicit_16(dst, expected, desired, successOrder, failureOrder)   __atomic_compare_exchange_n(dst, expected, desired, 0, successOrder, failureOrder)
+     #define ma_atomic_compare_exchange_strong_explicit_32(dst, expected, desired, successOrder, failureOrder)   __atomic_compare_exchange_n(dst, expected, desired, 0, successOrder, failureOrder)
+diff --git a/src/pc/utils/misc.c b/src/pc/utils/misc.c
+index 26320867d..9c244fa1a 100644
+--- a/src/pc/utils/misc.c
++++ b/src/pc/utils/misc.c
+@@ -6,6 +6,15 @@
+ #include <float.h>
+ 
+ #include "misc.h"
++// XSDK-PROF
++#ifdef TARGET_XSDK
++#include "pc/xsdk/xsdk_prof.h"
++#define XP_B(id) xsdk_prof_begin(id)
++#define XP_E(id) xsdk_prof_end(id)
++#else
++#define XP_B(id)
++#define XP_E(id)
++#endif
+ 
+ #include "course_table.h"
+ #include "game/area.h"
+@@ -93,7 +102,13 @@ bool clock_is_date(u8 month, u8 day) {
+ 
+ // delay functions lack accuracy sometimes due to os scheduling
+ // busy-waiting is bad practice but it's very accurate so we use a hybrid
++static void precise_delay_f64_timed(f64 delaySec);
+ void precise_delay_f64(f64 delaySec) {
++    XP_B(XP_DELAY);
++    precise_delay_f64_timed(delaySec);
++    XP_E(XP_DELAY);
++}
++static void precise_delay_f64_timed(f64 delaySec) {
+     const f64 sleepMargin = 0.002; // 2 ms margin before we switch to busy-waiting
+ 
+     f64 start = clock_elapsed_f64();

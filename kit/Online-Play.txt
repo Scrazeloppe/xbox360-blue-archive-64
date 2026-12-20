@@ -1,0 +1,81 @@
+Playing over the internet (Tailscale)
+=====================================
+
+How it works: Tailscale connects your PCs privately. Online-Play.bat, running on each
+PC, passes the game between that PC and its 360. No router settings, no open ports,
+and nobody else can reach your consoles. The PC must stay on (not asleep) while you
+play, with the Online-Play window open.
+
+
+ONCE (the first time)
+---------------------
+Everyone:
+  1. Install Tailscale on your PC (tailscale.com/download) and sign in with your own
+     account (Google, Microsoft or GitHub). Online-Play.bat opens the download page
+     if it isn't installed.
+
+The host (whose 360 runs the game):
+  2. Share your PC with the others: go to login.tailscale.com -> Machines -> your
+     PC -> "..." -> Share... -> Copy share link, and send them the link.
+     They see only that one PC, nothing else of yours.
+
+Everyone else:
+  3. Open the host's share link while signed in to Tailscale, and accept it.
+
+Each 360 that joins (optional, saves typing on the 360):
+  4. In Setup.bat, answer I when it asks about joining a friend. The game's Join
+     screen then starts with this PC's address filled in.
+
+The first time you start Online-Play.bat, Windows asks to add a firewall rule (it lets
+the game in on port 7777, only from your home network and from Tailscale): say Yes.
+
+
+EACH TIME YOU PLAY
+------------------
+The host:
+  1. Double-click Online-Play.bat, choose 1 (my 360 hosts). The first time it asks
+     for your 360's IP address (Aurora shows it); after that, just press Enter.
+  2. It copies your Tailscale address (100.x.x.x): paste it to the others.
+  3. On your 360: start the game, choose Host, then Host. (It freezes for 5 to 10
+     seconds while it loads the mods: that's normal.)
+
+Each player whose 360 joins:
+  1. Double-click Online-Play.bat, choose 2 (my 360 joins), and pick the host's PC
+     from the list (after the first time, just press Enter). It shows YOUR OWN PC's
+     address (like 192.168.1.30).
+  2. Once the host is in the game, on your 360: start the game, choose Join, set
+     YOUR OWN PC's address from step 1, and Join. (Your 360 talks to your PC;
+     Online-Play passes it on to the host.)
+
+PC players (Windows sm64coopdx v1.4): only Tailscale is needed, and the host's share.
+  Join -> Direct connection -> the host's Tailscale address, port 7777.
+  (To host from a PC: run Online-Play.bat once and choose 3, so the firewall rule is
+  added, then host in sm64coopdx on port 7777 and share that PC.)
+
+In the Online-Play window, "new player" means a 360 reached it, and the packet counts
+every 10 seconds show the game running. Close the window when you're done.
+The first join takes a while: the joining 360 checks all the mod files.
+
+
+IF IT DOESN'T CONNECT
+---------------------
+* The joiner's window never says "new player": the joining 360 used the wrong
+  address. On the Join screen, use the address Online-Play shows for your own PC.
+* The joiner's window says "sent" but "received 0": the host's Online-Play isn't
+  running, the share wasn't accepted, or the host's 360 isn't in the game yet.
+* "Tailscale is not connected": open Tailscale from the taskbar and connect.
+* Lag: Tailscale can connect your PCs directly or through its relay servers; direct
+  is faster. Wired connections help.
+
+
+SAFETY
+------
+* Only people you shared your PC with can reach the game; no ports are opened.
+* Only play with people you trust: the host's mods run on the joiners' consoles.
+* Tailscale encrypts the game traffic between the PCs.
+* Never forward ports, use DMZ, or open Aurora's FTP (port 21) for this.
+* Optional extra lock (host): limit what shared users can reach to the game port, in
+  login.tailscale.com -> Access controls (check with Preview before saving):
+    { "acls": [
+        { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
+        { "action": "accept", "src": ["autogroup:shared"], "dst": ["*:7777"] } ] }

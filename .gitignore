@@ -1,0 +1,13 @@
+# build output and private files: never commit
+*.elf
+*.log
+net_log.txt
+loading.bin
+*.z64
+*.n64
+*.v64
+ready/
+*.zip
+online-settings.txt
+setup-report.txt
+sm64config*.txt

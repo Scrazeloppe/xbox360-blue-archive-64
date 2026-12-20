@@ -1,0 +1,75 @@
+diff --git a/imports/imports.txt b/imports/imports.txt
+index a16230b..86972c2 100644
+--- a/imports/imports.txt
++++ b/imports/imports.txt
+@@ -150,6 +150,7 @@ xam.xex       0x04B  NetDll_XNetGetEthernetLinkStatus
+ xam.xex       0x04E  NetDll_XNetGetOpt
+ xam.xex       0x191  XamInputGetState
+ xam.xex       0x192  XamInputSetState
++xam.xex       0x198  XamInputGetKeystrokeEx
+ xam.xex       0x1A4  XamLoaderLaunchTitle
+ xam.xex       0x1A6  XamLoaderSetLaunchData
+ xam.xex       0x1A7  XamLoaderGetLaunchDataSize
+diff --git a/include/xsdk/kernel.h b/include/xsdk/kernel.h
+index 4a1e26e..b3fe9ae 100644
+--- a/include/xsdk/kernel.h
++++ b/include/xsdk/kernel.h
+@@ -140,6 +140,17 @@ typedef struct {
+ 	uint16_t right_motor_speed;
+ } INPUT_VIBRATION;
+ 
++// A key from a chatpad or USB keyboard, or a controller button as a key (virtual keys 0x5800 and up)
++// (xenia:src/xenia/hid/input.h, X_INPUT_KEYSTROKE). Added for the sm64coopdx port's keyboard chat.
++typedef struct {
++	uint16_t virtual_key;
++	uint16_t unicode;
++	uint16_t flags; // INPUT_KEYSTROKE_KEYDOWN, _KEYUP, _REPEAT
++	uint8_t user_index;
++	uint8_t hid_code;
++} INPUT_KEYSTROKE;
++enum { INPUT_KEYSTROKE_KEYDOWN = 0x0001, INPUT_KEYSTROKE_KEYUP = 0x0002, INPUT_KEYSTROKE_REPEAT = 0x0004 };
++
+ // xenia:src/xenia/xbox.h:257-269
+ typedef struct {
+ 	uint32_t display_width;
+@@ -855,6 +866,9 @@ uint32_t XamGetLocaleEx(uint32_t max_country, uint32_t max_locale);
+ uint32_t XamGetOverlappedResult(XAM_OVERLAPPED *overlapped, uint32_t *length, uint32_t wait);
+ uint32_t XamInputGetState(uint32_t user_index, uint32_t flags, INPUT_STATE *state);
+ uint32_t XamInputSetState(uint32_t user_index, uint32_t flags, const INPUT_VIBRATION *vibration);
++// XAM 0x198 (xenia:src/xenia/kernel/xam/xam_table.inc:205, xam_input.cc). user_index points at the user to read
++// (0xFF: any) and gets the user the key came from. flags picks the devices (0: any). Xenia answers only for gamepads.
++uint32_t XamInputGetKeystrokeEx(uint32_t *user_index, uint32_t flags, INPUT_KEYSTROKE *keystroke);
+ uint32_t XamIsUIActive(void);
+ // The launch data the title was started with, up to size bytes; ERROR_NOT_FOUND for none
+ // (xenia:src/xenia/kernel/xam/xam_info.cc:257-287). On the console it's gone once read, and 1020 bytes at most arrive
+diff --git a/src/display.c b/src/display.c
+index 2c81e3f..675656f 100644
+--- a/src/display.c
++++ b/src/display.c
+@@ -219,10 +219,9 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
+ 		return STATUS_NOT_SUPPORTED;
+ 	}
+ 	const NTSTATUS status = fill_lut();
+-	if (!NT_SUCCESS(status)) {
+-		xsdk_log_write("display: the LUT autofill didn't finish: 0x%08X", (unsigned)status);
+-		return status;
+-	}
++	if (!NT_SUCCESS(status))
++		// The console always finishes it; an emulator without a display controller (Xenia) never does. Go on there.
++		xsdk_log_write("display: the LUT autofill didn't finish: 0x%08X; going on without it", (unsigned)status);
+ 	old_surface = (Surface){
+ 		.address = gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS],
+ 		.pitch = gpu_registers[D1GRPH_PITCH],
+diff --git a/src/gpu.c b/src/gpu.c
+index 6aa272b..7ca3180 100644
+--- a/src/gpu.c
++++ b/src/gpu.c
+@@ -24,7 +24,7 @@ enum {
+ 	// What D3D passes first (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:196).
+ 	ENGINES_FLAGS = 0x4F810000,
+ 	CLOSE_TIMEOUT_MS = 1000,
+-	SET_UP_TIMEOUT_MS = 1000,
++	SET_UP_TIMEOUT_MS = 10000,
+ 	// A NOP with one dword after it, the smallest packet that can fill the end of the ring.
+ 	FILLER_DWORDS = 2,
+ 	// Commands go into a stream, which the ring runs a segment at a time, as libxenon does
