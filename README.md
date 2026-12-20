@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/cover.png" alt="Super Momoi 64 cover: Momoi flying over the Super Momoi 64 logo" width="400">
+</p>
+
 # Blue Archive Mario 64 Co-op for the Xbox 360
 
 Super Mario 64 online co-op on a modded Xbox 360, with the **Blue Archive** character packs: 161 Blue Archive
