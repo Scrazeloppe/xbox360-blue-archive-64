@@ -1,4 +1,4 @@
-# Blue Archive Co-op for the Xbox 360
+# Blue Archive Mario 64 Co-op for the Xbox 360
 
 Super Mario 64 online co-op on a modded Xbox 360, with the **Blue Archive** character packs: 161 Blue Archive
 students to play as, with their voices, costumes, dances and taunts, and Blue Archive NPCs in the levels.
