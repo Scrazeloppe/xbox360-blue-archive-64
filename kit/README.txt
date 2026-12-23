@@ -1,4 +1,4 @@
-Blue Archive Mario 64 Co-op for the Xbox 360 - build x82
+Blue Archive Mario 64 Co-op for the Xbox 360 - build x83
 =========================================================
 
 Super Mario 64 co-op with the Blue Archive character packs, on an RGH/JTAG Xbox 360: a
@@ -18,6 +18,13 @@ Not included (you need your own)
 * Mods. The mods folder is empty. Joining someone else's game works without mods: the
   host's game sends you its mod files when you join (big mod packs can take a while
   the first time; after that they are kept).
+
+New in x83
+----------
+* Custom worlds made for sm64coopdx on a PC (mods with .lvl level files) load on the 360.
+  Older builds can't load them, so every 360 needs x83 to join a host who uses one.
+To update from x82: copy  default.xex  from this folder over the one in your sm64coopdx
+folder on the console. Everything else can stay as it is.
 
 The easy way: Setup.bat (Windows)
 ---------------------------------
