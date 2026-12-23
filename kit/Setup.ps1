@@ -132,6 +132,7 @@ while ($true) {
     $missing | ForEach-Object { Say "    $_" 'DarkYellow' }
     if (-not (AskYes '  Pick another folder to search?' $true)) { break }
 }
+$plaza = Join-Path $pkg 'mods\school-plaza'                 # when it comes with this package
 if ($found.Count -eq 0) {
     Say '  No mods found. The game still works: you can Join friends (their game sends you their mods),' 'DarkYellow'
     Say '  but Blue Archive characters only appear when you Host if you have the mods.' 'DarkYellow'
@@ -196,6 +197,11 @@ foreach ($target in $wanted.Keys) {
     Say "  mod: $target"
 }
 
+if (Test-Path -LiteralPath $plaza) {
+    Copy-Item -LiteralPath $plaza -Destination (Join-Path $out 'mods') -Recurse
+    Say '  mod: school-plaza (from this package)'
+}
+
 # Blue Archive Main fix for multiplayer with Character Select (README, change 2)
 $render = Join-Path $out 'mods\[CS] BlueArchiveMain\b-character_render.lua'
 if (Test-Path -LiteralPath $render) {
@@ -252,6 +258,7 @@ Get-ChildItem -LiteralPath (Join-Path $out 'mods') -File -Filter '*.txt' | Remov
 # (the game opens on its menu; the mods are switched on for when you Host)
 $startArgs = @('--playername', $name, '--skip-intro')
 foreach ($target in $wanted.Keys) { if ($found.ContainsKey($target)) { $startArgs += @('--enable-mod', $target) } }
+if (Test-Path -LiteralPath $plaza) { $startArgs += @('--enable-mod', 'school-plaza') }
 if ($hostIp) { $startArgs += @('--join-address', $hostIp) }
 [System.IO.File]::WriteAllText((Join-Path $out 'xsdk-args.txt'), (($startArgs -join "`r`n") + "`r`n"))
 Say "  start-up options written (player $name$(if ($hostIp) { ", Join screen address $hostIp" }))"

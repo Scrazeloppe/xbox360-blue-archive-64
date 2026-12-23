@@ -8,3 +8,4 @@
 kit/*.txt text eol=crlf
 kit/*.bat text eol=crlf
 kit/*.ps1 text eol=crlf
+kit/mods/** -text

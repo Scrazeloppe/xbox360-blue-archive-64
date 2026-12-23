@@ -31,6 +31,8 @@ don't report problems with this port to them.
 
 **Mods**
 - Runs Lua mods like the PC version, including precompiled `.luac` files made on a PC.
+- Loads custom worlds made for sm64coopdx on a PC (mods with `.lvl` level files), new in x83.
+- Comes with **School Plaza**, a hangout world to meet your friends in: benches and cafe seats, emotes and quick messages (hold X), speech bubbles for the chat, vending machines, a dance stage, a close-up camera (D-pad up) and a slow day and night. Take the green pipe in the castle grounds, or type `/plaza`.
 - Tested with the full Blue Archive set, 15 mods at once: Character Select, Blue Archive Main, Vol. 1–6, Vol. 99,
   EX Costumes, Blue Archive NPCs + Items, BA Custom NPC Sound Replacement, Dance4Moi (21 dances) and both Taunts mods.
 - Dances from the controller: **L + Y** next dance, **L + X** previous dance (an add-on for Dance4Moi, included).
@@ -54,18 +56,18 @@ volume settings for individual mods.
 |---|---|
 | A modded Xbox 360 (RGH or JTAG) with [Aurora](https://phoenix.xboxunity.net) or another homebrew dashboard | A normal (retail) 360 can't run it |
 | A Windows PC | Runs `Setup.bat` once, and `Online-Play.bat` for internet play |
-| **This game:** `sm64coopdx-360-blue-archive-x82.zip` | [Releases](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest) |
+| **This game:** `sm64coopdx-360-blue-archive-x83.zip` | [Releases](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest) |
 | **Super Mario 64 (USA) ROM**, from your own cartridge | Not included. A `.z64`, `.n64` or `.v64` file |
 | **Character Select** v1.14.1 | Comes with [sm64coopdx v1.4 for PC](https://github.com/coop-deluxe/sm64coopdx/releases/tag/v1.4), in its `mods` folder |
 | **Blue Archive packs:** Blue Archive Main 1.0.9, Vol. 1–6, Vol. 99, EX Costumes, Blue Archive NPCs + Items, BA Custom NPC Sound Replacement, Dance4Moi, TauntsV3, Taunts: The insult expansion | [[CS/CMD] Blue Archive mod on GameBanana](https://gamebanana.com/mods/478354) (the release with Main 1.0.9, where Vol. 99 is split off from Vol. 5) |
 | **Tailscale**, only for playing over the internet, on each player's PC | [Download Tailscale](https://tailscale.com/download) (free) |
 | *Optional:* a USB keyboard or a controller chatpad | For the in-game chat |
 
-No game files and no mods are included here: you bring your own ROM, and the mods come from their creators.
+No game files are included here, and no mods except our own School Plaza: you bring your own ROM, and the other mods come from their creators.
 
 ## 2. Set up the game (once)
 
-1. Download `sm64coopdx-360-blue-archive-x82.zip` from the
+1. Download `sm64coopdx-360-blue-archive-x83.zip` from the
    [latest release](https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/latest) and unzip it on your
    Windows PC.
 2. Double-click **`Setup.bat`** in the unzipped folder. It asks for:
@@ -176,7 +178,7 @@ host's mods run on the joiners' consoles.
 The port's own work (`src/`, `scripts/`, `kit/`, `tools/` and the changes in `patches/`) is under the
 [MIT License](LICENSE). sm64coopdx itself is not covered by that license: its code, and the parts of it in the patches
 and in `default.xex`, remain its authors'. xsdk, glslang, Lua, zlib and newlib have their own licenses; the download
-includes them in `licenses\`. The mods keep their creators' terms and are not distributed here.
+includes them in `licenses\`. The Blue Archive packs and other mods keep their creators' terms and are not distributed here.
 
 Super Mario 64 is a trademark of Nintendo. Blue Archive is a trademark of NEXON Games / Yostar. This project is not
 affiliated with or endorsed by either.
@@ -191,5 +193,5 @@ See [BUILDING.md](BUILDING.md): everything builds on Linux or WSL with the open-
 | `src/` | The port's platform layer: renderer (Xenos GPU), audio, controller, keyboard, network sockets, start-up |
 | `patches/` | Changes to sm64coopdx v1.4 (incl. the Join screen's number bars), to xsdk, and to Lua 5.3.5 |
 | `scripts/` | Build scripts: fetch, toolchain, libraries, game, download package |
-| `kit/` | The rest of the player download: Setup.bat, Online-Play.bat, README.txt, the dance switch |
+| `kit/` | The rest of the player download: Setup.bat, Online-Play.bat, README.txt, the dance switch, the School Plaza mod |
 | `tools/` | `gen-splash-image.py`: makes a custom loading picture (`loading.bin`) |

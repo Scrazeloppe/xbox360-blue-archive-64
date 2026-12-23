@@ -1,4 +1,4 @@
-Blue Archive Mario 64 Co-op for the Xbox 360 - build x82
+Blue Archive Mario 64 Co-op for the Xbox 360 - build x83
 =========================================================
 
 Super Mario 64 co-op with the Blue Archive character packs, on an RGH/JTAG Xbox 360: a
@@ -15,9 +15,32 @@ everything else inside default.xex.
 Not included (you need your own)
 --------------------------------
 * The game ROM: Super Mario 64 (USA), a .z64 file, renamed to  baserom.us.z64
-* Mods. The mods folder is empty. Joining someone else's game works without mods: the
+* Mods, except the School Plaza, which is in the mods folder. Joining someone else's game works without mods: the
   host's game sends you its mod files when you join (big mod packs can take a while
   the first time; after that they are kept).
+
+New in x83
+----------
+* Custom worlds made for sm64coopdx on a PC (mods with .lvl level files) load on the 360.
+  Older builds can't load them, so every 360 needs x83 to join a host who uses one.
+* The School Plaza, a hangout world to meet your friends in (see below).
+To update from x82: copy  default.xex  from this folder over the one in your sm64coopdx
+folder on the console, and  mods\school-plaza  into its  mods  folder. Everything else can
+stay as it is. Then switch the plaza on once: Host -> Mods.
+
+The School Plaza
+----------------
+A hangout world for you and your friends. When you host, switch on "School Plaza" in
+Host -> Mods (Setup does this for you). Get there through the green pipe ahead of where
+you start in the castle grounds, or with the chat command /plaza.
+    Z by a bench or cafe stool     sit down (move, jump or punch: stand up)
+    hold X + the stick             emotes and quick messages (LB / RB: switch)
+    Z by the vending machines      a drink or a snack; B to have some
+    Z by the jukebox               pick a song for everyone (needs songs, see below)
+    D-pad up                       close-up of your character; again: closer; again: back
+    right stick in the close-up    turn round your character
+It slowly turns from day to night. Chat messages show in bubbles over the speaker's head.
+No music comes with it: the jukebox only plays songs from a dance mod made for it.
 
 The easy way: Setup.bat (Windows)
 ---------------------------------

@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <ultra64.h>
@@ -117,6 +118,33 @@ static void stop_rumble(void) {
     sRumbleEnd = 0;
 }
 
+/* Test switch (x83): xsdk-test-pad.txt beside the .xex presses buttons at set times, to try menus in Xenia.
+   Each line: <ms since start> <button bits in hex, as INPUT_GAMEPAD_*> [ms held, 120]. Without the file: nothing. */
+static struct { unsigned at, hold; u16 bits; } sTestPad[64];
+static int sTestPadCount = -1;
+
+static void test_pad_apply(INPUT_STATE *in) {
+    if (sTestPadCount == -1) {
+        sTestPadCount = 0;
+        FILE *f = fopen("game:/xsdk-test-pad.txt", "rb");
+        if (!f) return;
+        char line[64];
+        while (sTestPadCount < 64 && fgets(line, sizeof(line), f)) {
+            unsigned at, bits, hold = 120;
+            if (sscanf(line, "%u %x %u", &at, &bits, &hold) < 2) continue;
+            sTestPad[sTestPadCount].at = at;
+            sTestPad[sTestPadCount].bits = (u16)bits;
+            sTestPad[sTestPadCount++].hold = hold;
+        }
+        fclose(f);
+        xsdk_checkpoint("pad: test switch on, %d presses", sTestPadCount);
+    }
+    const unsigned now = xsdk_ms();
+    for (int i = 0; i < sTestPadCount; i++) {
+        if (now >= sTestPad[i].at && now - sTestPad[i].at < sTestPad[i].hold) in->gamepad.buttons |= sTestPad[i].bits;
+    }
+}
+
 static void controller_xsdk_read(OSContPad *pad) {
     if (!init_ok) return;
     if (sRumbleEnd && (int)(xsdk_ms() - sRumbleEnd) >= 0) stop_rumble();
@@ -151,6 +179,7 @@ static void controller_xsdk_read(OSContPad *pad) {
         sWasConnected = connected;
         if (connected) xsdk_checkpoint("pad: controller %u connected", sPad + 1);
     }
+    test_pad_apply(&in);
     const INPUT_GAMEPAD *p = &in.gamepad;
 
     if (p->buttons != sLastButtons && sLogged < 40) {
